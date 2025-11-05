@@ -1,3 +1,4 @@
+import atexit
 import streamlit as st
 import streamlit_canary as sc
 from collections import deque
@@ -5,99 +6,116 @@ from lk_utils import fs
 from lk_utils import dedent
 from os.path import realpath
 
-_data: dict  # {'preset': [str, ...], 'history': [str, ...]}
-if not (_data := sc.session.get_data(2)):
-    _data.update({
-        'preset': tuple(sorted(
-            fs.load(fs.xpath('preset.yaml')),
-            key=lambda x: x.rsplit('/', 1)[1],
-        )),
-        'history': deque(maxlen=20),
+if not (_state := sc.get_state(version=6)):
+    _state.update({
+        'source_history'    : deque(maxlen=20),
+        'source_input_cache': '',
+        'target_history'    : deque(maxlen=20),
+        'target_input_cache': '',
     })
+    
+    # FIXME
+    @atexit.register
+    def _save_history():
+        if all(_state.values()):
+            print('saving history')
+            plain_dict = {
+                'source_history'    : list(_state['source_history']),
+                'source_input_cache': _state['source_input_cache'],
+                'target_history'    : list(_state['target_history']),
+                'target_input_cache': _state['target_input_cache'],
+            }
+            fs.dump(plain_dict, fs.xpath('.history.json'))
+        else:
+            print('no history to save')
 
 
 def main() -> None:
+    st.set_page_config('Make Symlink')
+    st.title('Make Symlink')
+    
+    place1 = st.empty()
+    place2 = st.empty()
+    
+    # TODO: use popover behind the path_input widget?
     with st.container(border=True):
-        input_holder = st.empty()
-        tabs = iter(st.tabs(('Quick select', 'History select')))
-        with next(tabs):
-            preset = st.radio(
-                'Select from preset',
-                _data['preset'],
-                format_func=lambda x: x.rsplit('/', 1)[1]
+        cols = st.columns(2)
+        with cols[0]:
+            src_sel = st.radio(
+                'Select source from history',
+                ('(None)', *sorted(_state['source_history'])),
             )
-        with next(tabs):
-            def shortify_path(path: str) -> str:
-                segs = path.split('/')
-                if len(segs) > 4:
-                    return '{}/{}/.../{}/{}'.format(
-                        segs[0], segs[1], segs[-2], segs[-1]
-                    )
+        with cols[1]:
+            tgt_sel = st.radio(
+                'Select target from history',
+                ('(None)', *sorted(_state['target_history'])),
+            )
+    
+    with place1:
+        path_i = sc.path_input(
+            'Source path',
+            _state['source_input_cache'] if src_sel == '(None)' else src_sel
+        )
+    with place2:
+        path_o = sc.path_input(
+            'Target path',
+            _state['target_input_cache'] if tgt_sel == '(None)' else tgt_sel
+        )
+    
+    # status = ('Not ready.', 'red')
+    if path_o:
+        if fs.exist(path_o):
+            if fs.islink(path_o):
+                if fs.normpath(realpath(path_o)) == path_i:
+                    status = ('Already linked.', 'green')
                 else:
-                    return path
-            
-            hist = st.radio(
-                'Select from history',
-                _data['history'],
-                format_func=shortify_path
-            )
-        with input_holder:
-            path_i = st.text_input('Source', placeholder=preset)
-            if path_i:
-                path_i = fs.normpath(path_i)
+                    status = ('Unmatched link, can be overwritten.', 'yellow')
             else:
-                path_i = preset
-    
-    with st.container(border=True):
-        path_o = st.text_input('Target')
-        if path_o:
-            path_o = fs.normpath(path_o)
-            if fs.exist(path_o):
-                if fs.islink(path_o):
-                    if fs.normpath(realpath(path_o)) == path_i:
-                        st.success('Linked')
-                        return
-                if fs.basename(path_o) != fs.basename(path_i):
+                if fs.basename(path_o) == fs.basename(path_i):
+                    status = ('Non-link-type target.', 'red')
+                else:
                     path_o = '{}/{}'.format(path_o, fs.basename(path_i))
-            else:
-                assert fs.exist(fs.parent(path_o))
+                    status = ('Ready.', 'green')
         else:
-            return
+            assert fs.exist(fs.parent(path_o))
+            status = ('Ready.', 'green')
+    else:
+        status = ('Paramaters unfilled.', 'red')
+    print(status, ':v')
     
-    st.info(dedent(
-        '''
-        **Preview**
-        
-        :maple_leaf: :red[{}]
-
-        :four_leaf_clover: :green[{}]
-        '''.format(path_i, path_o)
-    ))
+    if path_i and path_o:
+        st.info(dedent(
+            '''
+            **Preview**
+            
+            :maple_leaf: :red[{}]
     
-    if sc.long_button('Make link', type='primary', disabled=fs.exist(path_o)):
-        assert fs.exist(path_i)
+            :four_leaf_clover: :green[{}]
+            '''.format(path_i, path_o)
+        ))
+    
+    if sc.long_button(
+        'Make link',
+        type='primary',
+        disabled=not path_o or fs.exist(path_o),
+    ):
         print('symlink: {} -> {}'.format(path_i, path_o), ':r2')
-        fs.make_link(path_i, path_o)
+        fs.make_link(path_i, path_o, True)
+        
+        if path_i not in _state['source_history']:
+            _state['source_history'].append(path_i)
+        if path_o not in _state['target_history']:
+            _state['target_history'].append(path_o)
+        
         st.rerun()
-
-
-# def _quick_select():
-#     input_holder = st.empty()
-#     preset = st.radio(
-#         'Quick select',
-#         _data['preset'],
-#         format_func=lambda x: x.rsplit('/', 1)[1]
-#     )
-#     with input_holder:
-#         path_i = st.text_input('Source', placeholder=preset)
-#         if path_i:
-#             path_i = fs.normpath(path_i)
-#             assert fs.exist(path_i)
-#         else:
-#             path_i = preset
+    
+    # {
+    #     'green': st.success,
+    #     'yellow': st.warning,
+    #     'red': st.error,
+    # }[status[1]](status[0])
 
 
 if __name__ == '__main__':
     # strun 2009 projects/mklink_gui/app.py
-    st.set_page_config('Make Link')
     main()
