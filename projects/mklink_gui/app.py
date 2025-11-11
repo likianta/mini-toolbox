@@ -31,37 +31,35 @@ if not (_state := sc.get_state(version=6)):
 
 
 def main() -> None:
-    st.set_page_config('Make Symlink')
+    st.set_page_config('Make Symlink', layout='wide')
     st.title('Make Symlink')
-    
-    place1 = st.empty()
-    place2 = st.empty()
-    
-    # TODO: use popover behind the path_input widget?
-    with st.container(border=True):
-        cols = st.columns(2)
-        with cols[0]:
+
+    with st.container(horizontal=True, vertical_alignment='bottom'):
+        place1 = st.empty()
+        with st.popover('Select from history'):
             src_sel = st.radio(
                 'Select source from history',
                 ('(None)', *sorted(_state['source_history'])),
             )
-        with cols[1]:
+        with place1:
+            path_i = sc.path_input(
+                'Source path',
+                _state['source_input_cache'] if src_sel == '(None)' else src_sel
+            )
+
+    with st.container(horizontal=True, vertical_alignment='bottom'):
+        place1 = st.empty()
+        with st.popover('Select from history'):
             tgt_sel = st.radio(
                 'Select target from history',
                 ('(None)', *sorted(_state['target_history'])),
             )
-    
-    with place1:
-        path_i = sc.path_input(
-            'Source path',
-            _state['source_input_cache'] if src_sel == '(None)' else src_sel
-        )
-    with place2:
-        path_o = sc.path_input(
-            'Target path',
-            _state['target_input_cache'] if tgt_sel == '(None)' else tgt_sel
-        )
-    
+        with place1:
+            path_o = sc.path_input(
+                'Target path',
+                _state['target_input_cache'] if tgt_sel == '(None)' else tgt_sel
+            )
+
     # status = ('Not ready.', 'red')
     if path_o:
         if fs.exist(path_o):

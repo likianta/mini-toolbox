@@ -12,7 +12,7 @@ python = "^3.12"
 argsense = { version = "^1.1.1a0", source = "likianta" }
 cairosvg = "^2.7.1"
 google-cloud-translate = "^3.19.0"
-ipython = "^9.6.0"
+ipython = "^9.7.0"
 lk-logger = { version = "^6.0.7", source = "likianta" }
 lk-utils = { version = "^3.4.2", source = "likianta", extras = ["exl"] }
 markdown2 = "^2.5.2"
@@ -23,6 +23,12 @@ streamlit = "^1.51.0"
 streamlit-canary = { version = "^0.1.1a4", source = "likianta" }
 streamlit-code-editor = "^0.1.21"
 windows-toasts = { version = "^1.0.0", platform = "win32" }
+
+# -- py3.14 support
+# pyarrow = "^22.0.0"
+pywin32 = "^311"
+pyzmq = "^27.1.0"
+rpds-py = "^0.28.0"
 
 [[tool.poetry.source]]
 name = "aliyun"
