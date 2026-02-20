@@ -21,7 +21,7 @@ def notify_me(
     """
     duration = _get_duration(clock) - advance
     assert duration > 0
-    for _ in track(range(duration), 'Waiting for alarm...'):
+    for _ in track(range(duration), 'Alarm clock counting down...'):
         sleep(1)
     toaster = WindowsToaster('LK Alarm Clock')
     toast = Toast()

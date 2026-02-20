@@ -1,91 +1,117 @@
+import atexit
 import streamlit as st
 import streamlit_canary as sc
+from collections import deque
 from lk_utils import fs
-from lk_utils.textwrap import dedent
+from lk_utils import dedent
 from os.path import realpath
 
-if __name__ == '__main__':
-    st.set_page_config('Make Link')
-
-# _config = sc.session.init(
-#     lambda: {
-#         'recent_targets': []
-#     }
-# )
+if not (_state := sc.get_state(version=6)):
+    _state.update({
+        'source_history'    : deque(maxlen=20),
+        'source_input_cache': '',
+        'target_history'    : deque(maxlen=20),
+        'target_input_cache': '',
+    })
+    
+    # FIXME
+    @atexit.register
+    def _save_history():
+        if all(_state.values()):
+            print('saving history')
+            plain_dict = {
+                'source_history'    : list(_state['source_history']),
+                'source_input_cache': _state['source_input_cache'],
+                'target_history'    : list(_state['target_history']),
+                'target_input_cache': _state['target_input_cache'],
+            }
+            fs.dump(plain_dict, fs.xpath('.history.json'))
+        else:
+            print('no history to save')
 
 
 def main() -> None:
-    with st.container(border=True):
-        input_holder = st.empty()
-        
-        preset_dir_1 = r'C:/Likianta/workspace/dev.master.likianta'
-        preset_dir_2 = r'C:/Likianta/workspace/com.jlsemi.likianta'
-        preset = st.radio(
-            'Quick select',
-            sorted(
-                (
-                    f'{preset_dir_1}/airmise/airmise',
-                    f'{preset_dir_1}/argsense-cli/argsense',
-                    f'{preset_dir_1}/depsland',
-                    f'{preset_dir_1}/lk-logger/lk_logger',
-                    f'{preset_dir_1}/lk-utils/lk_utils',
-                    f'{preset_dir_1}/mini-toolbox/projects/conflore/conflore',
-                    f'{preset_dir_1}/mini-toolbox/projects/fake_typing/fake_typing',
-                    f'{preset_dir_1}/pinkrain/pinkrain',
-                    f'{preset_dir_1}/pyapp-window/pyapp_window',
-                    f'{preset_dir_1}/pyportable-crypto/pyportable_crypto',
-                    f'{preset_dir_1}/qmlease/qmlease',
-                    f'{preset_dir_1}/streamlit-canary/streamlit_canary',
-                    f'{preset_dir_2}/batch-dump-registers/batch_dump_registers',
-                    f'{preset_dir_2}/debug-memory-ui/debug_memory_ui',
-                    f'{preset_dir_2}/gaemei-test-database',
-                    f'{preset_dir_2}/hummingbird-sdk-refactor/hummingbird',
-                    f'{preset_dir_2}/omni-driver-kit/omni_driver_kit',
-                    f'{preset_dir_2}/phy-driver-base',
-                ),
-                key=lambda x: x.rsplit('/', 1)[1],
-            ),
-            format_func=lambda x: x.rsplit('/', 1)[1]
-        )
-        
-        with input_holder:
-            path_i = st.text_input('Source', placeholder=preset)
-            if path_i:
-                path_i = fs.normpath(path_i)
-                assert fs.exists(path_i)
-            else:
-                path_i = preset
-    
-    with st.container(border=True):
-        path_o = st.text_input('Target')
-        if path_o:
-            path_o = fs.normpath(path_o)
-            if fs.exists(path_o):
-                if fs.islink(path_o):
-                    if fs.normpath(realpath(path_o)) == path_i:
-                        st.success('Linked')
-                        return
-                if fs.basename(path_o) != fs.basename(path_i):
-                    path_o = '{}/{}'.format(path_o, fs.basename(path_i))
-            else:
-                assert fs.exists(fs.parent(path_o))
-        else:
-            return
-    
-    st.info(dedent(
-        '''
-        **Preview**
-        
-        :maple_leaf: :red[{}]
+    st.set_page_config('Make Symlink', layout='wide')
+    st.title('Make Symlink')
 
-        :four_leaf_clover: :green[{}]
-        '''.format(path_i, path_o)
-    ))
+    with st.container(horizontal=True, vertical_alignment='bottom'):
+        place1 = st.empty()
+        with st.popover('Select from history'):
+            src_sel = st.radio(
+                'Select source from history',
+                ('(None)', *sorted(_state['source_history'])),
+            )
+        with place1:
+            path_i = sc.path_input(
+                'Source path',
+                _state['source_input_cache'] if src_sel == '(None)' else src_sel
+            )
+
+    with st.container(horizontal=True, vertical_alignment='bottom'):
+        place1 = st.empty()
+        with st.popover('Select from history'):
+            tgt_sel = st.radio(
+                'Select target from history',
+                ('(None)', *sorted(_state['target_history'])),
+            )
+        with place1:
+            path_o = sc.path_input(
+                'Target path',
+                _state['target_input_cache'] if tgt_sel == '(None)' else tgt_sel
+            )
+
+    # status = ('Not ready.', 'red')
+    if path_o:
+        if fs.exist(path_o):
+            if fs.islink(path_o):
+                if fs.normpath(realpath(path_o)) == path_i:
+                    status = ('Already linked.', 'green')
+                else:
+                    status = ('Unmatched link, can be overwritten.', 'yellow')
+            else:
+                if fs.basename(path_o) == fs.basename(path_i):
+                    status = ('Non-link-type target.', 'red')
+                else:
+                    path_o = '{}/{}'.format(path_o, fs.basename(path_i))
+                    status = ('Ready.', 'green')
+        else:
+            assert fs.exist(fs.parent(path_o))
+            status = ('Ready.', 'green')
+    else:
+        status = ('Paramaters unfilled.', 'red')
+    print(status, ':v')
     
-    if sc.long_button('Make link', type='primary', disabled=fs.exists(path_o)):
+    if path_i and path_o:
+        st.info(dedent(
+            '''
+            **Preview**
+            
+            :maple_leaf: :red[{}]
+    
+            :four_leaf_clover: :green[{}]
+            '''.format(path_i, path_o)
+        ))
+    
+    if sc.long_button(
+        'Make link',
+        type='primary',
+        disabled=not path_o or fs.exist(path_o),
+    ):
         print('symlink: {} -> {}'.format(path_i, path_o), ':r2')
-        fs.make_link(path_i, path_o)
+        fs.make_link(path_i, path_o, True)
+        
+        if path_i not in _state['source_history']:
+            _state['source_history'].append(path_i)
+        if path_o not in _state['target_history']:
+            _state['target_history'].append(path_o)
+        
         st.rerun()
+    
+    # {
+    #     'green': st.success,
+    #     'yellow': st.warning,
+    #     'red': st.error,
+    # }[status[1]](status[0])
 
 
 if __name__ == '__main__':
