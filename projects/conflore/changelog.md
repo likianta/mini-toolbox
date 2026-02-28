@@ -1,5 +1,5 @@
 
-### 0.2.2 (wip)
+### 0.2.2 (2025-07-25)
 
 - loosen version check
 

@@ -79,7 +79,7 @@ def main() -> None:
             status = ('Ready.', 'green')
     else:
         status = ('Paramaters unfilled.', 'red')
-    print(status, ':v')
+    # print(status, ':v')
     
     if path_i and path_o:
         st.info(dedent(
