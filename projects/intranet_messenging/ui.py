@@ -1,11 +1,8 @@
 import asyncio
 import streamlit as st
 import time
-# from collections import deque
 from functools import partial
 from lk_utils import new_thread
-# from streamlit_server_state import server_state
-# from streamlit_server_state import server_state_lock
 
 
 def main():
@@ -18,12 +15,12 @@ def main():
         height=200,
         key='main_input'
     )
-        
+    
     cols = st.columns(3)
     with cols[0]:
         st.button(
-            'Commit', 
-            on_click=partial(_commit, history, text), 
+            'Commit',
+            on_click=partial(_commit, history, text),
             # disabled=not text,
             use_container_width=True
         )
@@ -95,5 +92,5 @@ def _get_history():
 
 if __name__ == '__main__':
     # strun 2017 projects/localnet_chatapp/app_st.py
-    st.set_page_config('LocalChat')
+    st.set_page_config('Intranet Messenging')
     main()
