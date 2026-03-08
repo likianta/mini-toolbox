@@ -28,13 +28,13 @@ template = dedent(
     python = "^<pyversion>"
     
     [[tool.poetry.source]]
-    name = "tsinghua"
-    url = "https://pypi.tuna.tsinghua.edu.cn/simple/"
+    name = "<primary_source_name>"
+    url = "<primary_source_url>"
     priority = "primary"
     
     [[tool.poetry.source]]
-    name = "likianta"
-    url = "<likianta_source_url>"
+    name = "<secondary_source_name>"
+    url = "<secondary_source_url>"
     priority = "supplemental"
 
     [build-system]
@@ -49,15 +49,19 @@ def main(
     target_dir: str,
     package_name: str = None,
     pyversion: str = '3.12',
-    custom_source_url: str = 'http://localhost:2131/',
+    primary_source: str = 'aliyun',
+    secondary_source: str = 'localhost',
 ) -> None:
     """
     params:
         pyversion (-v):
-        custom_source_url (-u):
-            - http://localhost:2131/
-            - http://47.102.108.149:2131/
-            - http://likianta.top:2131/
+        primary_source (-p): 'aliyun' or 'tsinghua'
+        secondary_source (-s):
+            value           url
+            --------------  ----------------------
+            localhost       http://localhost:2191/
+            47.102.108.149  http://47.102.108.149:2191/
+            likianta.top    http://likianta.top:2191/
     """
     if target_dir is None:
         target_dir = os.getcwd()
@@ -76,7 +80,17 @@ def main(
         .replace('<package_name>', package_name)
         .replace('<package_name_snakecase>', package_name.replace('-', '_'))
         .replace('<pyversion>', pyversion)
-        .replace('<likianta_source_url>', custom_source_url)
+        .replace('<primary_source_name>', primary_source)
+        .replace('<primary_source_url>', {
+            'aliyun': 'https://mirrors.aliyun.com/pypi/simple/',
+            'tsinghua': 'https://pypi.tuna.tsinghua.edu.cn/simple/',
+        }[primary_source])
+        .replace('<secondary_source_name>', 'likianta')
+        .replace('<secondary_source_url>', {
+            'localhost': 'http://localhost:2191/',
+            '47.102.108.149': 'http://47.102.108.149',
+            'likianta.top': 'http://likianta.top:2191/',
+        }[secondary_source])
     )
     fs.dump(output, target_dir + '/pyproject.toml', 'plain')
 

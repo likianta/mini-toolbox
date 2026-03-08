@@ -1,0 +1,11 @@
+[theme]
+base = "light" # or "dark"
+primaryColor = "#673AB7" # Deep Purple A700
+backgroundColor = "#F5F5F5" # Grey 100
+secondaryBackgroundColor = "#E0E0E0" # Grey 300
+textColor = "#212121" # Grey 900
+font = "sans serif"
+
+[theme.sidebar]
+backgroundColor = "#EDE7F6" # Deep Purple 50
+textColor = "#212121"

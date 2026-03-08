@@ -1,6 +1,7 @@
 /.idea/
 /deleted/
 /lib/
+/projects/latest_package_on_pypi/_history_*.json
 /projects/local_file_sync/_conflicts/*
 /projects/local_file_sync/_deleted/*
 /projects/local_file_sync/_remote_snapshot.json
