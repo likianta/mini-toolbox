@@ -51,6 +51,7 @@ def main(
     for f in fs.findall_files(source_dir, ".py"):
         print(f.relpath, ':is')
         code = fs.load(f.path)
+        code_lines = tuple(fs.load(f.path, 'plain').splitlines())
         try:
             tree = ast.parse(code)
         except TabError as e:
@@ -65,6 +66,9 @@ def main(
                     )
                     imported_packages[pkg_name].append((f.relpath, node.lineno))
             elif isinstance(node, ast.ImportFrom):
+                # skip relative imports
+                if code_lines[node.lineno - 1].lstrip().startswith('from .'):
+                    continue
                 if node.module:
                     top_name = node.module.split(".")[0].lower()
                     pkg_name = known_aliases.get(
@@ -94,30 +98,12 @@ def main(
         )
     
     for pkg_name in sorted(declared_packages):
-        if pkg_name not in imported_packages:
-            if pkg_name not in ignored:
-                print(
-                    ':iv6s1', 
-                    'package is declared but not used! {}'.format(pkg_name)
-                )
-                # print(
-                #     ':iv6r',
-                #     tw.wrap(
-                #         '''
-                #         package is declared but not used! [yellow b]{}[/]
-                #             {}
-                #         '''
-                #     ).format(
-                #         pkg_name,
-                #         tw.join(
-                #             (
-                #                 '[dim]- {}:{}[/]'.format(loc[0], loc[1]) 
-                #                 for loc in imported_packages[pkg_name]
-                #             ),
-                #             4
-                #         )
-                #     )
-                # )
+        if pkg_name not in ignored and pkg_name not in imported_packages:
+            print(
+                ':iv6s1r', 
+                'package is declared but not used: [u]{}[/]'
+                .format(pkg_name)
+            )
     
     std_names = (
         # ref: `[prj] python-tree-shaking : /tree_shaking/module.py :
@@ -202,15 +188,16 @@ def main(
     print(':i0s')
     for pkg_name in sorted(imported_packages):
         if (
+            pkg_name not in ignored and
             pkg_name not in declared_packages and 
             pkg_name.replace('-', '_') not in std_names
         ):
             print(
-                ':iv8rs1',
+                ':irs1',
                 tw.wrap(
                     '''
-                    package is used but not declared in `pyproject.toml`! -
-                    [red b]{}[/]
+                    [red]package is used but not declared in `pyproject.toml`: -
+                    [b u]{}[/][/]
                         {}
                     ''',
                     join_sep='-'
