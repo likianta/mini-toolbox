@@ -15,15 +15,15 @@ google-cloud-translate = "^3.19.0"
 ipython = "^9.10.0"
 keyboard = "^0.13.5"
 lk-logger = { version = ">=6.0.7,<6.1.0", source = "likianta" }
-lk-utils = { version = "^3.5.0a11", source = "likianta", extras = ["exl"] }
+lk-utils = { version = "^3.5.1b0", source = "likianta", extras = ["exl"] }
 markdown2 = "^2.5.2"
 markdownify = "^0.14.1"
 nicegui = "^3.8.0"
-pinkrain = { version = "^0.0.0a38", source = "likianta" }
+pinkrain = { version = "^0.0.0a39", source = "likianta" }
 pyrtmp = "^0.3.1"
 requests = "^2.32.5"
-streamlit = "^1.54.0"
-streamlit-canary = { version = "^0.1.1a16", source = "likianta" }
+streamlit = "^1.55.0"
+streamlit-canary = { version = "^0.2.0", source = "likianta" }
 streamlit-code-editor = "^0.1.21"
 windows-toasts = { version = "^1.0.0", platform = "win32" }
 

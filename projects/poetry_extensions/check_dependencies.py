@@ -1,7 +1,9 @@
 import ast
 import lk_logger
 from argsense import cli
+from collections import defaultdict
 from lk_utils import fs
+from lk_utils import textwrap as tw
 
 lk_logger.update(show_varnames=True)
 
@@ -34,7 +36,9 @@ def main(
     project_dir = fs.parent(source_dir)
     assert fs.exist(f'{project_dir}/pyproject.toml')
     
-    imported_packages = set()  # {pkg_name, ...}, names are in kebab-case.
+    imported_packages = defaultdict(list)  
+    #   {package_name: [location, ...], ...}
+    #       location: (file_relative_path, line_number)
     known_aliases = {  # {imported_name: package_name, ...}
         'code_editor': 'streamlit-code-editor',
         'google'     : 'google-cloud-translate',
@@ -50,7 +54,7 @@ def main(
         try:
             tree = ast.parse(code)
         except TabError as e:
-            print(':v6', f.relpath, e)
+            print(':v8', 'failed parsing ".py" file', f.relpath, e)
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -59,30 +63,29 @@ def main(
                     pkg_name = known_aliases.get(
                         top_name, top_name.lower().replace("_", "-")
                     )
-                    imported_packages.add(pkg_name)
+                    imported_packages[pkg_name].append((f.relpath, node.lineno))
             elif isinstance(node, ast.ImportFrom):
                 if node.module:
                     top_name = node.module.split(".")[0].lower()
                     pkg_name = known_aliases.get(
                         top_name, top_name.lower().replace("_", "-")
                     )
-                    imported_packages.add(pkg_name)
-    print(':d')
-    print(len(imported_packages))
+                    imported_packages[pkg_name].append((f.relpath, node.lineno))
     
-    defined_packages = set()
+    print(':d')
+    
+    declared_packages = set()
     conf = fs.load(f"{project_dir}/pyproject.toml")
-    for x in conf["tool"]["poetry"]["dependencies"]:
-        if x == "python":
-            continue
-        defined_packages.add(x)
+    for pkg_name in conf["tool"]["poetry"]["dependencies"]:
+        if pkg_name != "python":
+            declared_packages.add(pkg_name)
     if "group" in conf["tool"]["poetry"]:
-        for k, x in conf["tool"]["poetry"]["group"].items():
-            if k == 'dev' and not include_dev_group:
+        for key, group in conf["tool"]["poetry"]["group"].items():
+            if key == 'dev' and not include_dev_group:
                 continue
-            for y in x["dependencies"]:
-                defined_packages.add(y)
-    print(len(defined_packages))
+            for pkg_name in group["dependencies"]:
+                declared_packages.add(pkg_name)
+    print(len(imported_packages), len(declared_packages))
     
     ignored = set() if ignored is None else set(ignored.split(','))
     if 'poetry-extensions' in conf['tool']:
@@ -90,15 +93,32 @@ def main(
             conf['tool']['poetry-extensions']['ignore-unused-packages']
         )
     
-    unused = []
-    for x in sorted(defined_packages):
-        if x not in imported_packages:
-            if x not in ignored:
-                unused.append(x)
-                print(x, ":iv6")
-    print(unused, ':lv6')
+    for pkg_name in sorted(declared_packages):
+        if pkg_name not in imported_packages:
+            if pkg_name not in ignored:
+                print(
+                    ':iv6s1', 
+                    'package is declared but not used! {}'.format(pkg_name)
+                )
+                # print(
+                #     ':iv6r',
+                #     tw.wrap(
+                #         '''
+                #         package is declared but not used! [yellow b]{}[/]
+                #             {}
+                #         '''
+                #     ).format(
+                #         pkg_name,
+                #         tw.join(
+                #             (
+                #                 '[dim]- {}:{}[/]'.format(loc[0], loc[1]) 
+                #                 for loc in imported_packages[pkg_name]
+                #             ),
+                #             4
+                #         )
+                #     )
+                # )
     
-    missing = []
     std_names = (
         # ref: `[prj] python-tree-shaking : /tree_shaking/module.py :
         # ModuleInspector : __init__ : known_stdlib_module_names`.
@@ -179,10 +199,32 @@ def main(
     )
     if tkinter_is_installed:
         std_names += ('tkinter',)
-    for x in sorted(imported_packages):
-        if x.replace('-', '_') not in std_names:
-            missing.append(x)
-    print(missing, ':lv8')
+    print(':i0s')
+    for pkg_name in sorted(imported_packages):
+        if (
+            pkg_name not in declared_packages and 
+            pkg_name.replace('-', '_') not in std_names
+        ):
+            print(
+                ':iv8rs1',
+                tw.wrap(
+                    '''
+                    package is used but not declared in `pyproject.toml`! -
+                    [red b]{}[/]
+                        {}
+                    ''',
+                    join_sep='-'
+                ).format(
+                    pkg_name,
+                    tw.join(
+                        (
+                            '[dim]- {}:{}[/]'.format(loc[0], loc[1]) 
+                            for loc in imported_packages[pkg_name]
+                        ),
+                        4
+                    )
+                )
+            )
 
 
 if __name__ == "__main__":
