@@ -37,6 +37,19 @@ template = dedent(
     url = "<secondary_source_url>"
     priority = "supplemental"
 
+    [tool.ruff]
+    line-length = 80
+
+    [tool.ruff.format]
+    quote-style = "single"
+
+    [tool.ruff.lint.isort]
+    force-single-line = true
+    no-sections = true
+
+    [tool.ruff.per-file-ignores]
+    "__init__.py" = ["F401", "F403"]
+    
     [build-system]
     requires = ["poetry-core"]
     build-backend = "poetry.core.masonry.api"
@@ -47,7 +60,7 @@ template = dedent(
 @cli
 def main(
     target_dir: str,
-    package_name: str = None,
+    package_name: str = '',
     pyversion: str = '3.12',
     primary_source: str = 'aliyun',
     secondary_source: str = 'localhost',
@@ -63,9 +76,9 @@ def main(
             47.102.108.149  http://47.102.108.149:2191/
             likianta.top    http://likianta.top:2191/
     """
-    if target_dir is None:
+    if not target_dir:
         target_dir = os.getcwd()
-    if package_name is None:
+    if not package_name:
         package_name = (
             fs.dirname(target_dir)
             .lower()

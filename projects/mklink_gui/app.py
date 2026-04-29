@@ -6,7 +6,7 @@ from lk_utils import fs
 from lk_utils import dedent
 from os.path import realpath
 
-if not (_state := sc.get_state(version=6)):
+if not (_state := sc.init_state(version=6)):
     _state.update({
         'source_history'    : deque(maxlen=20),
         'source_input_cache': '',
