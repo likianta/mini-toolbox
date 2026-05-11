@@ -1,7 +1,6 @@
+import lk_logger
 import os
 import re
-
-import lk_logger
 from argsense import cli
 from lk_utils import dedent
 from lk_utils import fs
@@ -135,7 +134,7 @@ def main(
         primary_source (-p): 'aliyun' or 'tsinghua'
         secondary_source (-s):
             value           url
-            --------------  ----------------------
+            --------------  ---------------------------
             localhost       http://localhost:2191/
             47.102.108.149  http://47.102.108.149:2191/
             likianta.top    http://likianta.top:2191/
@@ -167,7 +166,7 @@ def main(
             '<secondary_source_url>',
             {
                 'localhost': 'http://localhost:2191/',
-                '47.102.108.149': 'http://47.102.108.149',
+                '47.102.108.149': 'http://47.102.108.149:2191/',
                 'likianta.top': 'http://likianta.top:2191/',
             }[secondary_source],
         )
@@ -176,6 +175,6 @@ def main(
 
 
 if __name__ == '__main__':
-    # pox projects/poetry_extensions/init_template.py <dir>
-    # pox projects/poetry_extensions/init_template.py <dir> -v 3.8
+    # pox projects/pyproject_settings/init_template.py <dir>
+    # pox projects/pyproject_settings/init_template.py <dir> -v 3.8
     cli.run(main)
