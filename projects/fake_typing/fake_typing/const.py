@@ -1,2 +1,0 @@
-TRUTH_CASE = 1
-FALSE_CASE = 0
