@@ -8,6 +8,7 @@
 /projects/ora_car_energy_statistics/_dataset.json
 /projects/readme_translator/config.yaml
 /projects/rtmp_server/records/*
+/projects/static_site_offline_viewer/
 
 __pycache__/
 dist/
