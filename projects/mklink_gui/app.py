@@ -1,112 +1,131 @@
-import atexit
+from collections import deque
+
 import streamlit as st
 import streamlit_canary as sc
-from collections import deque
-from lk_utils import fs
 from lk_utils import dedent
-from os.path import realpath
+from lk_utils import fs
 
-if not (_state := sc.init_state(version=6)):
-    _state.update({
-        'source_history'    : deque(maxlen=20),
+state = sc.init_state(
+    lambda: {
+        'history': fs.load(fs.here('_history.json'), default=[]),
         'source_input_cache': '',
-        'target_history'    : deque(maxlen=20),
         'target_input_cache': '',
-    })
-    
-    # FIXME
-    @atexit.register
-    def _save_history():
-        if all(_state.values()):
-            print('saving history')
-            plain_dict = {
-                'source_history'    : list(_state['source_history']),
-                'source_input_cache': _state['source_input_cache'],
-                'target_history'    : list(_state['target_history']),
-                'target_input_cache': _state['target_input_cache'],
-            }
-            fs.dump(plain_dict, fs.xpath('.history.json'))
-        else:
-            print('no history to save')
+    },
+    version=8,
+)
 
 
 def main() -> None:
-    st.set_page_config('Make Symlink', layout='wide')
+    st.set_page_config('Make Symlink', layout='centered')
     st.title('Make Symlink')
 
-    with st.container(horizontal=True, vertical_alignment='bottom'):
+    # row1 = sc.row('bottom')
+    # row2 = sc.row('bottom')
+    # row3 = st.empty()
+
+    with sc.row('bottom'):
         place1 = st.empty()
-        with st.popover('Select from history'):
-            src_sel = st.radio(
-                'Select source from history',
-                ('(None)', *sorted(_state['source_history'])),
+        place2 = st.empty()
+
+        with place2:
+            x = st.menu_button(
+                'History',
+                options=state['history'] or ('',),
+                disabled=not state['history'],
+                key='_:history:0:{}'.format(len(state['history'])),
+                width=200,
             )
         with place1:
             path_i = sc.path_input(
-                'Source path',
-                _state['source_input_cache'] if src_sel == '(None)' else src_sel
+                'Source path', x or state['source_input_cache']
             )
 
-    with st.container(horizontal=True, vertical_alignment='bottom'):
+    with sc.row('bottom'):
         place1 = st.empty()
-        with st.popover('Select from history'):
-            tgt_sel = st.radio(
-                'Select target from history',
-                ('(None)', *sorted(_state['target_history'])),
+        place2 = st.empty()
+
+        with place2:
+            x = st.menu_button(
+                'History',
+                options=state['history'] or ('',),
+                disabled=not state['history'],
+                key='_:history:1:{}'.format(len(state['history'])),
+                width=200,
             )
         with place1:
-            path_o = sc.path_input(
-                'Target path',
-                _state['target_input_cache'] if tgt_sel == '(None)' else tgt_sel
+            path_o_origin = sc.path_input(
+                'Target path', x or state['target_input_cache']
             )
+            if path_o_origin:
+                if fs.exist(path_o_origin):
+                    if path_i:
+                        path_o = '{}/{}'.format(
+                            path_o_origin, fs.basename(path_i)
+                        )
+                    else:
+                        path_o = ''
+                else:
+                    path_o = path_o_origin
+            else:
+                path_o = ''
 
     # status = ('Not ready.', 'red')
-    if path_o:
-        if fs.exist(path_o):
-            if fs.islink(path_o):
-                if fs.normpath(realpath(path_o)) == path_i:
-                    status = ('Already linked.', 'green')
-                else:
-                    status = ('Unmatched link, can be overwritten.', 'yellow')
-            else:
-                if fs.basename(path_o) == fs.basename(path_i):
-                    status = ('Non-link-type target.', 'red')
-                else:
-                    path_o = '{}/{}'.format(path_o, fs.basename(path_i))
-                    status = ('Ready.', 'green')
-        else:
-            assert fs.exist(fs.parent(path_o))
-            status = ('Ready.', 'green')
-    else:
-        status = ('Paramaters unfilled.', 'red')
+    # if path_o:
+    #     if fs.exist(path_o):
+    #         if fs.islink(path_o):
+    #             if fs.normpath(realpath(path_o)) == path_i:
+    #                 status = ('Already linked.', 'green')
+    #             else:
+    #                 status = ('Unmatched link, can be overwritten.', 'yellow')
+    #         else:
+    #             if fs.basename(path_o) == fs.basename(path_i):
+    #                 status = ('Non-link-type target.', 'red')
+    #             else:
+    #                 path_o = '{}/{}'.format(path_o, fs.basename(path_i))
+    #                 status = ('Ready.', 'green')
+    #     else:
+    #         assert fs.exist(fs.parent(path_o))
+    #         status = ('Ready.', 'green')
+    # else:
+    #     status = ('Paramaters unfilled.', 'red')
     # print(status, ':v')
-    
+
     if path_i and path_o:
-        st.info(dedent(
-            '''
-            **Preview**
-            
-            :maple_leaf: :red[{}]
-    
-            :four_leaf_clover: :green[{}]
-            '''.format(path_i, path_o)
-        ))
-    
-    if sc.long_button(
-        'Make link',
-        type='primary',
-        disabled=not path_o or fs.exist(path_o),
-    ):
-        print('symlink: {} -> {}'.format(path_i, path_o), ':r2')
-        fs.make_link(path_i, path_o, True)
+        st.info(
+            dedent(
+                """
+                **Preview**
+                
+                :maple_leaf: :red[{}]
         
-        if path_i not in _state['source_history']:
-            _state['source_history'].append(path_i)
-        if path_o not in _state['target_history']:
-            _state['target_history'].append(path_o)
-        
-        st.rerun()
-    
+                :four_leaf_clover: :green[{}]
+                """.format(path_i, path_o)
+            )
+        )
+
+    with sc.row():
+        if st.button(
+            'Make link',
+            type='primary',
+            disabled=not path_o or fs.exist(path_o),
+            width='stretch',
+        ):
+            print('symlink: {} -> {}'.format(path_i, path_o), ':r2')
+            fs.make_link(path_i, path_o, True)
+
+            if path_i not in state['history']:
+                state['history'].append(path_i)
+            if path_o_origin not in state['history']:
+                state['history'].append(path_o_origin)
+            if len(state['history']) > 20:
+                state['history'].pop(0)
+            state['history'].sort()
+
+            st.rerun()
+
+        if st.button('Save history', width=200):
+            fs.dump(state['history'], fs.here('_history.json'))
+
     # {
     #     'green': st.success,
     #     'yellow': st.warning,

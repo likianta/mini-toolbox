@@ -10,16 +10,16 @@ dependencies = [
     "google-cloud-translate>=3.19.0",
     "ipython>=9.13.0",
     "keyboard>=0.13.5",
-    "lk-utils>=3.6.0b14",
+    "lk-utils>=3.6.0b18",
     "markdown2>=2.5.2",
     "markdownify>=0.14.1",
-    "neoprint>=0.1.0a39",
-    "nicegui>=3.13.0",
+    "neoprint>=0.1.2",
+    # "nicegui>=3.13.0",
     # "nuitka>=4.1.1",
     "pyrtmp>=0.3.1",
-    "requests>=2.32.5",
+    # "requests>=2.32.5",
     "streamlit>=1.58.0",
-    "streamlit-canary>=0.3.0b1",
+    "streamlit-canary>=0.3.0b4",
     "windows-toasts>=1.0.0; sys_platform == 'win32'",
 ]
 
@@ -47,7 +47,7 @@ quote-style = "single"
 skip-magic-trailing-comma = true
 
 [tool.ruff.lint]
-extend-select = ["E501"]
+# extend-select = ["E501"]
 # extend-select = ["I001", "E501"]
 ignore = ["E701"]
 
