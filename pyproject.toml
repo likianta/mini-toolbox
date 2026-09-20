@@ -5,21 +5,21 @@ description = ""
 authors = [{ name = "Likianta", email = "likianta@foxmail.com" }]
 requires-python = ">=3.12"
 dependencies = [
-    "argsense>=1.2.0a6",
+    "argsense>=1.1.3a1",
     "cairosvg>=2.7.1",
     "google-cloud-translate>=3.19.0",
-    "ipython>=9.13.0",
+    "ipython>=9.15.0",
     "keyboard>=0.13.5",
-    "lk-utils>=3.6.0b18",
+    "lk-utils>=3.8.2a20",
     "markdown2>=2.5.2",
     "markdownify>=0.14.1",
-    "neoprint>=0.1.2",
-    # "nicegui>=3.13.0",
+    "neoprint>=0.1.11",
+    "nicegui>=3.14.0",
     # "nuitka>=4.1.1",
     "pyrtmp>=0.3.1",
     # "requests>=2.32.5",
     "streamlit>=1.58.0",
-    "streamlit-canary>=0.3.0b4",
+    "streamlit-canary>=0.4.0a37",
     "windows-toasts>=1.0.0; sys_platform == 'win32'",
 ]
 
@@ -53,11 +53,10 @@ ignore = ["E701"]
 
 [tool.ruff.lint.isort]
 force-single-line = true
-# no-sections = true
 relative-imports-order = "closest-to-furthest"
 
 [tool.ruff.lint.per-file-ignores]
-"__init__.py" = ["F401", "F403"]
+"__init__.py" = ["F401"]
 
 [tool.ruff.lint.pycodestyle]
 max-line-length = 83
@@ -79,7 +78,7 @@ default = true
 
 [[tool.uv.index]]
 name = "likianta"
-url = "http://localhost:2191/"
+url = "http://localhost:2131/"
 # explicit = true
 
 [tool.uv.sources]
