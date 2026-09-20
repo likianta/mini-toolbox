@@ -1,5 +1,3 @@
-from collections import deque
-
 import streamlit as st
 import streamlit_canary as sc
 from lk_utils import dedent
@@ -7,11 +5,12 @@ from lk_utils import fs
 
 state = sc.init_state(
     lambda: {
-        'history': fs.load(fs.here('_history.json'), default=[]),
+        # 'history': fs.load(fs.here('_history.json'), default=[]),
+        'history': [],
         'source_input_cache': '',
         'target_input_cache': '',
     },
-    version=8,
+    version=9,
 )
 
 
@@ -28,34 +27,36 @@ def main() -> None:
         place2 = st.empty()
 
         with place2:
-            x = st.menu_button(
+            if x := st.menu_button(
                 'History',
                 options=state['history'] or ('',),
                 disabled=not state['history'],
                 key='_:history:0:{}'.format(len(state['history'])),
                 width=200,
-            )
+            ):
+                state['source_input_cache'] = x
         with place1:
-            path_i = sc.path_input(
-                'Source path', x or state['source_input_cache']
-            )
+            path_i = st.text_input(
+                'Source path', state['source_input_cache']
+            ).replace('\\', '/')
 
     with sc.row('bottom'):
         place1 = st.empty()
         place2 = st.empty()
 
         with place2:
-            x = st.menu_button(
+            if x := st.menu_button(
                 'History',
                 options=state['history'] or ('',),
                 disabled=not state['history'],
                 key='_:history:1:{}'.format(len(state['history'])),
                 width=200,
-            )
+            ):
+                state['target_input_cache'] = x
         with place1:
-            path_o_origin = sc.path_input(
-                'Target path', x or state['target_input_cache']
-            )
+            path_o_origin = st.text_input(
+                'Target path', state['target_input_cache']
+            ).replace('\\', '/')
             if path_o_origin:
                 if fs.exist(path_o_origin):
                     if path_i:
@@ -125,6 +126,7 @@ def main() -> None:
 
         if st.button('Save history', width=200):
             fs.dump(state['history'], fs.here('_history.json'))
+            st.toast('Saved {} records'.format(len(state['history'])))
 
     # {
     #     'green': st.success,
