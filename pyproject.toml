@@ -19,7 +19,7 @@ dependencies = [
     "pyrtmp>=0.3.1",
     # "requests>=2.32.5",
     "streamlit>=1.58.0",
-    "streamlit-canary>=0.4.0a37",
+    "streamlit-canary>=0.4.0a56",
     "windows-toasts>=1.0.0; sys_platform == 'win32'",
 ]
 
