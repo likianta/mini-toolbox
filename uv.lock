@@ -205,14 +205,14 @@ wheels = [
 
 [[package]]
 name = "argsense"
-version = "1.2.0a7"
+version = "1.1.3a2"
 source = { registry = "http://localhost:2131/" }
 dependencies = [
     { name = "neoprint" },
     { name = "rich" },
 ]
 wheels = [
-    { url = "http://localhost:2131/argsense/argsense-1.2.0a7-py3-none-any.whl" },
+    { url = "http://localhost:2131/argsense/argsense-1.1.3a2-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -1316,7 +1316,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "argsense", specifier = ">=1.1.3a1", index = "http://localhost:2131/" },
+    { name = "argsense", specifier = ">=1.1.3a2", index = "http://localhost:2131/" },
     { name = "cairosvg", specifier = ">=2.7.1" },
     { name = "google-cloud-translate", specifier = ">=3.19.0" },
     { name = "ipython", specifier = ">=9.15.0" },
@@ -1324,11 +1324,11 @@ requires-dist = [
     { name = "lk-utils", specifier = ">=3.8.2a20", index = "http://localhost:2131/" },
     { name = "markdown2", specifier = ">=2.5.2" },
     { name = "markdownify", specifier = ">=0.14.1" },
-    { name = "neoprint", specifier = ">=0.1.11", index = "http://localhost:2131/" },
+    { name = "neoprint", specifier = ">=0.1.12", index = "http://localhost:2131/" },
     { name = "nicegui", specifier = ">=3.14.0" },
     { name = "pyrtmp", specifier = ">=0.3.1" },
     { name = "streamlit", specifier = ">=1.58.0" },
-    { name = "streamlit-canary", specifier = ">=0.4.0a56", index = "http://localhost:2131/" },
+    { name = "streamlit-canary", specifier = ">=0.4.0a62", index = "http://localhost:2131/" },
     { name = "windows-toasts", marker = "sys_platform == 'win32'", specifier = ">=1.0.0" },
 ]
 
@@ -1442,13 +1442,13 @@ wheels = [
 
 [[package]]
 name = "neoprint"
-version = "0.1.11"
+version = "0.1.12"
 source = { registry = "http://localhost:2131/" }
 dependencies = [
     { name = "rich" },
 ]
 wheels = [
-    { url = "http://localhost:2131/neoprint/neoprint-0.1.11-py3-none-any.whl" },
+    { url = "http://localhost:2131/neoprint/neoprint-0.1.12-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -1930,7 +1930,7 @@ wheels = [
 
 [[package]]
 name = "pyapp-window"
-version = "2.2.4b3"
+version = "2.2.4"
 source = { registry = "http://localhost:2131/" }
 dependencies = [
     { name = "argsense" },
@@ -1940,7 +1940,7 @@ dependencies = [
     { name = "toga", marker = "sys_platform != 'linux'" },
 ]
 wheels = [
-    { url = "http://localhost:2131/pyapp-window/pyapp_window-2.2.4b3-py3-none-any.whl" },
+    { url = "http://localhost:2131/pyapp-window/pyapp_window-2.2.4-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -5431,7 +5431,7 @@ wheels = [
 
 [[package]]
 name = "streamlit-canary"
-version = "0.4.0a56"
+version = "0.4.0a62"
 source = { registry = "http://localhost:2131/" }
 dependencies = [
     { name = "argsense" },
@@ -5443,7 +5443,7 @@ dependencies = [
     { name = "watchdog" },
 ]
 wheels = [
-    { url = "http://localhost:2131/streamlit-canary/streamlit_canary-0.4.0a56-py3-none-any.whl" },
+    { url = "http://localhost:2131/streamlit-canary/streamlit_canary-0.4.0a62-py3-none-any.whl" },
 ]
 
 [[package]]

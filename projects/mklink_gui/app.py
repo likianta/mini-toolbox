@@ -1,140 +1,129 @@
-import streamlit as st
+import os
 import streamlit_canary as sc
+import sys
+from streamlit_canary import components_v3 as v3
 from lk_utils import dedent
 from lk_utils import fs
-
-state = sc.init_state(
-    lambda: {
-        # 'history': fs.load(fs.here('_history.json'), default=[]),
-        'history': [],
-        'source_input_cache': '',
-        'target_input_cache': '',
-    },
-    version=9,
-)
+from neoprint import print
 
 
 def main() -> None:
-    st.set_page_config('Make Symlink', layout='centered')
-    st.title('Make Symlink')
+    v3.PageTitle('Make Symlink', horizontal_alignment='center')
 
-    # row1 = sc.row('bottom')
-    # row2 = sc.row('bottom')
-    # row3 = st.empty()
+    history = fs.load(
+        fs.here('_history.json'), default={'source': [], 'target': []}
+    )
 
-    with sc.row('bottom'):
-        place1 = st.empty()
-        place2 = st.empty()
+    with v3.PathInputPopup(
+        'Source path',
+        start_directory='C:/Likianta/workspace/dev.master.likianta',
+        selection_mode='single',
+        input_history=history['source'],
+    ) as src_inp:
+        pass
+    with v3.PathInputPopup(
+        'Target path',
+        start_directory='C:/Likianta/workspace/dev.master.likianta',
+        selection_mode='single',
+        input_history=history['target'],
+    ) as tgt_inp:
+        pass
 
-        with place2:
-            if x := st.menu_button(
-                'History',
-                options=state['history'] or ('',),
-                disabled=not state['history'],
-                key='_:history:0:{}'.format(len(state['history'])),
-                width=200,
-            ):
-                state['source_input_cache'] = x
-        with place1:
-            path_i = st.text_input(
-                'Source path', state['source_input_cache']
-            ).replace('\\', '/')
+    path_i = sc.Property('')
+    path_o = sc.Property('')
+    path_i.bind(src_inp.value)
+    path_o.bind((src_inp.value, tgt_inp.value), lambda x: _resolve_path_o(*x))
 
-    with sc.row('bottom'):
-        place1 = st.empty()
-        place2 = st.empty()
-
-        with place2:
-            if x := st.menu_button(
-                'History',
-                options=state['history'] or ('',),
-                disabled=not state['history'],
-                key='_:history:1:{}'.format(len(state['history'])),
-                width=200,
-            ):
-                state['target_input_cache'] = x
-        with place1:
-            path_o_origin = st.text_input(
-                'Target path', state['target_input_cache']
-            ).replace('\\', '/')
-            if path_o_origin:
-                if fs.exist(path_o_origin):
-                    if path_i:
-                        path_o = '{}/{}'.format(
-                            path_o_origin, fs.basename(path_i)
-                        )
-                    else:
-                        path_o = ''
-                else:
-                    path_o = path_o_origin
-            else:
-                path_o = ''
-
-    # status = ('Not ready.', 'red')
-    # if path_o:
-    #     if fs.exist(path_o):
-    #         if fs.islink(path_o):
-    #             if fs.normpath(realpath(path_o)) == path_i:
-    #                 status = ('Already linked.', 'green')
-    #             else:
-    #                 status = ('Unmatched link, can be overwritten.', 'yellow')
-    #         else:
-    #             if fs.basename(path_o) == fs.basename(path_i):
-    #                 status = ('Non-link-type target.', 'red')
-    #             else:
-    #                 path_o = '{}/{}'.format(path_o, fs.basename(path_i))
-    #                 status = ('Ready.', 'green')
-    #     else:
-    #         assert fs.exist(fs.parent(path_o))
-    #         status = ('Ready.', 'green')
-    # else:
-    #     status = ('Paramaters unfilled.', 'red')
-    # print(status, ':v')
-
-    if path_i and path_o:
-        st.info(
-            dedent(
+    # preview
+    with v3.Info(
+        sc.bind(
+            (path_i, path_o),
+            lambda x: dedent(
                 """
                 **Preview**
-                
+
                 :maple_leaf: :red[{}]
-        
+
                 :four_leaf_clover: :green[{}]
-                """.format(path_i, path_o)
-            )
-        )
+                """.format(*x)
+            ),
+        ),
+        visible=sc.bind((path_i, path_o), lambda x: all(x)),
+    ):
+        pass
 
-    with sc.row():
-        if st.button(
+    linkable = sc.Property(False)
+    linkable.bind((path_i, path_o), lambda x: _check_linkable(*x))
+    with v3.Row():
+        with v3.Button(
             'Make link',
-            type='primary',
-            disabled=not path_o or fs.exist(path_o),
+            # type='primary',
+            type=sc.bind(linkable, lambda x: 'primary' if x else 'secondary'),
             width='stretch',
-        ):
-            print('symlink: {} -> {}'.format(path_i, path_o), ':r2')
-            fs.make_link(path_i, path_o, True)
+            enabled=sc.bind(linkable),
+        ) as btn:
 
-            if path_i not in state['history']:
-                state['history'].append(path_i)
-            if path_o_origin not in state['history']:
-                state['history'].append(path_o_origin)
-            if len(state['history']) > 20:
-                state['history'].pop(0)
-            state['history'].sort()
+            @btn.on_click
+            def _():
+                print(
+                    'symlink: {} -> {}'.format(path_i.get(), path_o.get()),
+                    ':r2',
+                )
+                fs.make_link(path_i.get(), path_o.get(), True)
+                path_o.on_change.emit()
+                save_btn.enabled.set(True)
 
-            st.rerun()
+        with v3.Button('Save history', enabled=False, width=200) as save_btn:
 
-        if st.button('Save history', width=200):
-            fs.dump(state['history'], fs.here('_history.json'))
-            st.toast('Saved {} records'.format(len(state['history'])))
+            @save_btn.on_click
+            def _save_history():
+                history = {
+                    'source': src_inp.input_history.get() or [],
+                    'target': tgt_inp.input_history.get() or [],
+                }
+                fs.dump(history, fs.here('_history.json'))
+                sc.toast(
+                    'Saved {} records'.format(
+                        len(history['source'])
+                        + len(history['target'])
+                    )
+                )
 
-    # {
-    #     'green': st.success,
-    #     'yellow': st.warning,
-    #     'red': st.error,
-    # }[status[1]](status[0])
+
+def _check_linkable(path_i: str, path_o: str) -> bool:
+    if path_i and path_o:
+        if fs.exist(path_o):
+            if fs.basename(path_o) == fs.basename(path_i):
+                return False
+            elif fs.normpath(os.path.realpath(path_o)) == path_i:
+                return False
+            else:
+                return True
+        else:
+            return True
+    else:
+        return False
+
+
+def _resolve_path_o(path_i: str, path_o: str) -> str:
+    if path_o:
+        if fs.exist(path_o):
+            if path_i:
+                if fs.basename(path_o) == fs.basename(path_i):
+                    return ''
+                # elif fs.normpath(os.path.realpath(path_o)) == path_i:
+                #     return ''
+                else:
+                    return '{}/{}'.format(path_o, fs.basename(path_i))
+            else:
+                return ''
+        else:
+            return path_o
+    else:
+        return ''
 
 
 if __name__ == '__main__':
-    # strun 2009 projects/mklink_gui/app.py
-    main()
+    # python -m projects.mklink_gui.app2
+    # python -m test.rewrite_third_party_projects.mklink_gui_copy.app2 2209
+    sc.run(main, port=2009 if len(sys.argv) == 1 else int(sys.argv[1]))
