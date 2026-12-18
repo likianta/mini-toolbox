@@ -192,16 +192,16 @@ class DesktopIconChanger:
                 'Click to choose a .ico file',
             ),
         )
-        self.example_button = ft.TextButton(
-            key='icon:example',
-            content='Use example',
+        self.template_button = ft.TextButton(
+            key='icon:template',
+            content='Use template',
             icon=ft.Icons.COLOR_LENS_OUTLINED,
             height=28,
-            tooltip=f'Use example icon: {self.paths.example_icon}',
+            tooltip=f'Use template icon: {self.paths.template_icon}',
             style=ft.ButtonStyle(
                 padding=ft.Padding.symmetric(horizontal=6),
             ),
-            on_click=lambda e: self.use_example_icon(),
+            on_click=lambda e: self.use_template_icon(),
         )
         self.icon_field = ft.TextField(
             key='icon:path',
@@ -286,7 +286,7 @@ class DesktopIconChanger:
                                                 size=11,
                                                 color=MUTED,
                                             ),
-                                            self.example_button,
+                                            self.template_button,
                                         ],
                                         spacing=4,
                                         tight=True,
@@ -579,26 +579,9 @@ class DesktopIconChanger:
             or query in item.icon_location.lower()
         ]
 
-        controls: list[ft.Control] = []
-        for scope, title in (
-            (SCOPE_USER, 'User desktop'),
-            (SCOPE_PUBLIC, 'Public desktop (needs admin)'),
-        ):
-            group = [item for item in matches if item.scope == scope]
-            if not group:
-                continue
-            controls.append(
-                ft.Container(
-                    padding=ft.Padding.only(top=6, bottom=2),
-                    content=ft.Text(
-                        f'{title} · {len(group)}',
-                        size=10.5,
-                        weight=ft.FontWeight.BOLD,
-                        color=MUTED,
-                    ),
-                )
-            )
-            controls.extend(self._row(item) for item in group)
+        controls: list[ft.Control] = [
+            self._row(item) for item in matches
+        ]
 
         if not controls and not self.scanning:
             controls.append(
@@ -619,11 +602,16 @@ class DesktopIconChanger:
     def _row(self, item: Shortcut) -> ft.Control:
         selected = str(item.lnk_path) == self.selected
         color = STATE_COLOR.get(item.state, MUTED)
+        public = item.scope == SCOPE_PUBLIC
         chips: list[ft.Control] = [
+            _chip(
+                'PUBLIC' if public else 'USER',
+                ft.Colors.SECONDARY if public else ft.Colors.PRIMARY,
+            ),
             _chip(
                 KIND_LABEL.get(item.icon_kind, item.icon_kind),
                 KIND_COLOR.get(item.icon_kind, MUTED),
-            )
+            ),
         ]
         if item.state in STATE_LABEL:
             chips.append(_chip(STATE_LABEL[item.state], color))
@@ -796,8 +784,8 @@ class DesktopIconChanger:
             current = item.icon_file
             if current.lower().endswith('.ico') and Path(current).is_file():
                 self.icon_field.value = current
-            elif self.paths.example_icon.is_file():
-                self.icon_field.value = str(self.paths.example_icon)
+            elif self.paths.template_icon.is_file():
+                self.icon_field.value = str(self.paths.template_icon)
         self.result_text.value = ''
         self.result_bar.visible = False
         self.render()
@@ -815,11 +803,11 @@ class DesktopIconChanger:
             if backup.lnk_path == item.lnk_path
         ]
 
-    def use_example_icon(self) -> None:
-        if not self.paths.example_icon.is_file():
-            self.set_result('The bundled example icon is missing.', 'error')
+    def use_template_icon(self) -> None:
+        if not self.paths.template_icon.is_file():
+            self.set_result('The bundled template icon is missing.', 'error')
             return
-        self.icon_field.value = str(self.paths.example_icon)
+        self.icon_field.value = str(self.paths.template_icon)
         self.refresh_new_preview(update=False)
         self.page.update()
 

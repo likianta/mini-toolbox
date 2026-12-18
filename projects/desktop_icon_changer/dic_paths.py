@@ -10,9 +10,8 @@ from pathlib import Path
 class AppPaths:
     """Runtime layout.
 
-    The data folder sits one level above the app (in `projects/data`), so the
-    Flet watcher around this folder never sees backup files appear and reload
-    the app in the middle of an apply.
+    Backups and extracted icons live in `extracted_icons/` next to the app;
+    exclude that folder from the Flet watcher (`--ignore-dirs extracted_icons`).
     """
 
     home: Path
@@ -23,7 +22,7 @@ class AppPaths:
 
     @property
     def data_dir(self) -> Path:
-        return self.home.parent / 'data' / 'desktop_icon_changer'
+        return self.home / 'extracted_icons'
 
     @property
     def backups_dir(self) -> Path:
@@ -34,12 +33,8 @@ class AppPaths:
         return self.data_dir / 'icons'
 
     @property
-    def assets_dir(self) -> Path:
-        return self.home / 'assets'
-
-    @property
-    def example_icon(self) -> Path:
-        return self.assets_dir / 'example_icon.ico'
+    def template_icon(self) -> Path:
+        return self.home / 'icon_template.ico'
 
     def ensure_data_dir(self) -> None:
         self.backups_dir.mkdir(parents=True, exist_ok=True)

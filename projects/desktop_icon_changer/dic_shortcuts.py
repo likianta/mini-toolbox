@@ -439,7 +439,7 @@ def scan_desktops() -> list[Shortcut]:
             )
         )
     shortcuts.sort(
-        key=lambda item: (item.scope != SCOPE_USER, item.name.lower())
+        key=lambda item: (item.display_name.casefold(), item.scope)
     )
     return shortcuts
 
