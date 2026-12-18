@@ -30,6 +30,10 @@ class AppPaths:
         return self.data_dir / 'backups'
 
     @property
+    def icons_dir(self) -> Path:
+        return self.data_dir / 'icons'
+
+    @property
     def assets_dir(self) -> Path:
         return self.home / 'assets'
 

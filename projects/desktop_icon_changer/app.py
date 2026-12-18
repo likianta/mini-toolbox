@@ -14,6 +14,8 @@ from pathlib import Path
 
 import flet as ft
 from dic_dialogs import ElevationDialog
+from dic_icons import ensure_icons
+from dic_icons import ico_preview_png
 from dic_paths import AppPaths
 from dic_shortcuts import SCOPE_PUBLIC
 from dic_shortcuts import SCOPE_USER
@@ -85,6 +87,8 @@ class DesktopIconChanger:
         self.scan_error = ''
         self.scanning = False
         self.busy = False
+        self.icon_images: dict[str, bytes] = {}
+        self._new_preview_cache: dict[tuple[str, int], bytes | None] = {}
 
         # Header
         self.count_text = ft.Text('', size=11.5, color=MUTED)
@@ -135,7 +139,7 @@ class DesktopIconChanger:
             hint_text='Filter by name, target or icon path',
             dense=True,
             prefix_icon=ft.Icons.SEARCH,
-            border_radius=8,
+            border=ft.OutlineInputBorder(border_radius=8),
             on_change=lambda e: self.apply_filter(),
         )
         self.list_view = ft.ListView(
@@ -163,26 +167,49 @@ class DesktopIconChanger:
         self.detail_icon = self._meta_value()
         self.detail_backup = self._meta_value()
 
+        self.origin_preview = ft.Container(
+            key='icon:current-preview',
+            width=256,
+            height=256,
+            border_radius=14,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+            alignment=ft.Alignment.CENTER,
+            content=self._preview_placeholder(),
+        )
+        self.new_preview = ft.Container(
+            key='icon:new-preview',
+            width=256,
+            height=256,
+            border_radius=14,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            border=ft.Border.all(1.5, ft.Colors.PRIMARY),
+            alignment=ft.Alignment.CENTER,
+            tooltip='Click to choose an .ico file',
+            on_click=lambda e: self.page.run_task(self.browse_icon),
+            content=self._preview_placeholder(
+                ft.Icons.ADD_PHOTO_ALTERNATE_OUTLINED,
+                'Click to choose a .ico file',
+            ),
+        )
+        self.example_button = ft.TextButton(
+            key='icon:example',
+            content='Use example',
+            icon=ft.Icons.COLOR_LENS_OUTLINED,
+            height=28,
+            tooltip=f'Use example icon: {self.paths.example_icon}',
+            style=ft.ButtonStyle(
+                padding=ft.Padding.symmetric(horizontal=6),
+            ),
+            on_click=lambda e: self.use_example_icon(),
+        )
         self.icon_field = ft.TextField(
             key='icon:path',
             label='New icon (.ico)',
             hint_text=r'C:\path\to\icon.ico',
             dense=True,
             text_style=ft.TextStyle(font_family=MONO, size=12),
-        )
-        self.browse_button = ft.IconButton(
-            key='icon:browse',
-            icon=ft.Icons.IMAGE_SEARCH,
-            icon_size=20,
-            tooltip='Pick an .ico file',
-            on_click=lambda e: self.page.run_task(self.browse_icon),
-        )
-        self.example_button = ft.TextButton(
-            key='icon:example',
-            content='Use example',
-            icon=ft.Icons.COLOR_LENS_OUTLINED,
-            tooltip=str(self.paths.example_icon),
-            on_click=lambda e: self.use_example_icon(),
+            on_change=lambda e: self.refresh_new_preview(),
         )
         self.apply_button = ft.FilledButton(
             key='action:apply',
@@ -231,30 +258,75 @@ class DesktopIconChanger:
             [
                 ft.Row([self.detail_title, self.detail_scope], spacing=8),
                 self.detail_chips,
+                ft.Row(
+                    [
+                        ft.Column(
+                            [
+                                ft.Container(
+                                    height=32,
+                                    alignment=ft.Alignment.CENTER_LEFT,
+                                    content=ft.Text(
+                                        'Current icon', size=11, color=MUTED
+                                    ),
+                                ),
+                                self.origin_preview,
+                            ],
+                            spacing=2,
+                            tight=True,
+                        ),
+                        ft.Column(
+                            [
+                                ft.Container(
+                                    height=32,
+                                    alignment=ft.Alignment.CENTER_LEFT,
+                                    content=ft.Row(
+                                        [
+                                            ft.Text(
+                                                'New icon',
+                                                size=11,
+                                                color=MUTED,
+                                            ),
+                                            self.example_button,
+                                        ],
+                                        spacing=4,
+                                        tight=True,
+                                        vertical_alignment=(
+                                            ft.CrossAxisAlignment.CENTER
+                                        ),
+                                    ),
+                                ),
+                                self.new_preview,
+                            ],
+                            spacing=2,
+                            tight=True,
+                        ),
+                    ],
+                    spacing=16,
+                    tight=True,
+                ),
+                ft.Row(
+                    [
+                        ft.Container(expand=True, content=self.icon_field),
+                        self.apply_button,
+                        self.restore_button,
+                    ],
+                    spacing=8,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    tight=True,
+                ),
+                ft.Divider(height=1),
+                ft.Text(
+                    'Properties',
+                    size=11,
+                    weight=ft.FontWeight.BOLD,
+                    color=MUTED,
+                ),
                 self._meta_row('Shortcut', self.detail_lnk),
                 self._meta_row('Target', self.detail_target),
                 self._meta_row('Arguments', self.detail_args),
                 self._meta_row('Work dir', self.detail_workdir),
                 self._meta_row('IconLocation', self.detail_icon),
                 self._meta_row('Backups', self.detail_backup),
-                ft.Divider(height=1),
-                ft.Text('Replace the icon', weight=ft.FontWeight.BOLD),
-                ft.Row(
-                    [
-                        ft.Container(expand=True, content=self.icon_field),
-                        self.browse_button,
-                        self.example_button,
-                    ],
-                    spacing=6,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
-                ft.Text(
-                    'The shortcut stores the literal path to the icon file '
-                    r'("C:\dir\app.ico",0), so the .ico must stay where it is.',
-                    size=10.5,
-                    color=MUTED,
-                ),
-                ft.Row([self.apply_button, self.restore_button], spacing=8),
             ],
             spacing=10,
             scroll=ft.ScrollMode.AUTO,
@@ -376,6 +448,55 @@ class DesktopIconChanger:
             content=ft.Row([self.footer_text], spacing=5),
         )
 
+    def _preview_placeholder(
+        self,
+        icon: str = ft.Icons.IMAGE_OUTLINED,
+        text: str = 'No icon',
+    ) -> ft.Control:
+        return ft.Column(
+            [
+                ft.Icon(icon, size=34, color=ft.Colors.OUTLINE),
+                ft.Text(text, size=11, color=MUTED),
+            ],
+            spacing=8,
+            tight=True,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+
+    @staticmethod
+    def _preview_image(png: bytes, size: int = 224) -> ft.Control:
+        return ft.Image(
+            src=png,
+            width=size,
+            height=size,
+            fit=ft.BoxFit.CONTAIN,
+        )
+
+    def refresh_new_preview(self, update: bool = True) -> None:
+        path = (self.icon_field.value or '').strip().strip('"')
+        png: bytes | None = None
+        if path and path.lower().endswith('.ico') and Path(path).is_file():
+            try:
+                mtime = Path(path).stat().st_mtime_ns
+            except OSError:
+                mtime = 0
+            cache_key = (path.lower(), mtime)
+            if cache_key not in self._new_preview_cache:
+                self._new_preview_cache[cache_key] = ico_preview_png(path)
+            png = self._new_preview_cache[cache_key]
+        if png:
+            self.new_preview.content = self._preview_image(png)
+        else:
+            self.new_preview.content = self._preview_placeholder(
+                ft.Icons.ADD_PHOTO_ALTERNATE_OUTLINED,
+                'Click to choose a .ico file',
+            )
+        if update:
+            try:
+                self.new_preview.update()
+            except RuntimeError:
+                pass
+
     def _meta_value(self) -> ft.Text:
         return ft.Text(
             '',
@@ -409,6 +530,14 @@ class DesktopIconChanger:
         except Exception as exc:  # noqa: BLE001 - shown in the banner
             shortcuts = []
             self.scan_error = str(exc)
+        icon_paths = await asyncio.to_thread(ensure_icons, self.paths, shortcuts)
+        icon_images: dict[str, bytes] = {}
+        for key, path in icon_paths.items():
+            try:
+                icon_images[key] = path.read_bytes()
+            except OSError:
+                pass
+        self.icon_images = icon_images
         self.shortcuts = shortcuts
         self.scanning = False
         if self.selected and not any(
@@ -506,6 +635,20 @@ class DesktopIconChanger:
             else:
                 chips.append(_chip('restored', MUTED))
 
+        png = self.icon_images.get(str(item.lnk_path))
+        if png:
+            icon_content: ft.Control = ft.Image(
+                key=f'lnk-icon:{item.scope}:{item.name}',
+                src=png,
+                width=32,
+                height=32,
+                fit=ft.BoxFit.CONTAIN,
+            )
+        else:
+            icon_content = ft.Icon(
+                ft.Icons.APPS_OUTLINED, size=26, color=ft.Colors.OUTLINE
+            )
+
         return ft.Container(
             key=f'lnk:{item.scope}:{item.name}',
             on_click=lambda e, item=item: self.select(item),
@@ -518,50 +661,65 @@ class DesktopIconChanger:
                 1.5 if selected else 1,
                 ft.Colors.PRIMARY if selected else ft.Colors.OUTLINE_VARIANT,
             ),
-            content=ft.Column(
+            content=ft.Row(
                 [
-                    ft.Row(
+                    ft.Container(
+                        width=40,
+                        height=40,
+                        border_radius=8,
+                        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                        alignment=ft.Alignment.CENTER,
+                        content=icon_content,
+                    ),
+                    ft.Column(
                         [
-                            ft.Container(
-                                width=7,
-                                height=7,
-                                border_radius=4,
-                                bgcolor=color,
+                            ft.Row(
+                                [
+                                    ft.Container(
+                                        width=7,
+                                        height=7,
+                                        border_radius=4,
+                                        bgcolor=color,
+                                    ),
+                                    ft.Text(
+                                        item.display_name,
+                                        size=12.5,
+                                        weight=ft.FontWeight.BOLD,
+                                        max_lines=1,
+                                        overflow=ft.TextOverflow.ELLIPSIS,
+                                        expand=True,
+                                    ),
+                                    *chips,
+                                ],
+                                spacing=6,
+                                tight=True,
                             ),
                             ft.Text(
-                                item.display_name,
-                                size=12.5,
-                                weight=ft.FontWeight.BOLD,
+                                item.target or '(no file target)',
+                                size=10.5,
+                                color=MUTED,
+                                font_family=MONO,
                                 max_lines=1,
                                 overflow=ft.TextOverflow.ELLIPSIS,
-                                expand=True,
+                                tooltip=item.target,
                             ),
-                            *chips,
+                            ft.Text(
+                                item.icon_location or '(default)',
+                                size=10,
+                                color=MUTED,
+                                font_family=MONO,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                                tooltip=item.icon_location,
+                            ),
                         ],
-                        spacing=6,
+                        spacing=2,
                         tight=True,
-                    ),
-                    ft.Text(
-                        item.target or '(no file target)',
-                        size=10.5,
-                        color=MUTED,
-                        font_family=MONO,
-                        max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS,
-                        tooltip=item.target,
-                    ),
-                    ft.Text(
-                        item.icon_location or '(default)',
-                        size=10,
-                        color=MUTED,
-                        font_family=MONO,
-                        max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS,
-                        tooltip=item.icon_location,
+                        expand=True,
                     ),
                 ],
-                spacing=2,
-                tight=True,
+                spacing=10,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
         )
 
@@ -615,6 +773,17 @@ class DesktopIconChanger:
             str(backups[0].directory) if backups else ''
         )
 
+        png = self.icon_images.get(str(item.lnk_path))
+        if png:
+            self.origin_preview.content = self._preview_image(png)
+            self.origin_preview.tooltip = item.icon_location or str(
+                item.lnk_path
+            )
+        else:
+            self.origin_preview.content = self._preview_placeholder()
+            self.origin_preview.tooltip = None
+        self.refresh_new_preview(update=False)
+
         self.restore_button.disabled = self.busy or not backups
         self.apply_button.disabled = self.busy
         self.scan_button.disabled = self.busy
@@ -651,7 +820,8 @@ class DesktopIconChanger:
             self.set_result('The bundled example icon is missing.', 'error')
             return
         self.icon_field.value = str(self.paths.example_icon)
-        self.icon_field.update()
+        self.refresh_new_preview(update=False)
+        self.page.update()
 
     async def browse_icon(self) -> None:
         initial = ''
@@ -662,7 +832,8 @@ class DesktopIconChanger:
         if not picked:
             return
         self.icon_field.value = picked
-        self.icon_field.update()
+        self.refresh_new_preview(update=False)
+        self.page.update()
 
     # ----------------------------------------------------------------- actions
 

@@ -1,6 +1,7 @@
 /.*/
 /lib/
 /projects/desktop_icon_changer/backups/
+/projects/desktop_icon_changer/extracted_icons/
 /projects/mklink_gui/_history.json
 /projects/ora_car_energy_statistics/_dataset.json
 /projects/readme_translator/config.yaml
