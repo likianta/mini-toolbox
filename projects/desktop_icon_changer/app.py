@@ -25,6 +25,7 @@ from dic_shortcuts import Shortcut
 from dic_shortcuts import all_backups
 from dic_shortcuts import apply_icon
 from dic_shortcuts import needs_elevation
+from dic_shortcuts import parse_icon_location
 from dic_shortcuts import pick_ico_file
 from dic_shortcuts import refresh_icon_cache
 from dic_shortcuts import restore_latest
@@ -74,7 +75,12 @@ def _chip(text: str, color: str) -> ft.Control:
 
 
 def _same_icon(left: str, right: str) -> bool:
-    return left.strip().lower() == right.strip().lower()
+    left_path, left_index = parse_icon_location(left)
+    right_path, right_index = parse_icon_location(right)
+    return (
+        left_path.lower() == right_path.lower()
+        and left_index == right_index
+    )
 
 
 class DesktopIconChanger:
@@ -861,6 +867,21 @@ class DesktopIconChanger:
             return
         self.page.run_task(self.apply_task, item, ico)
 
+    async def _refresh_icon_for_item(
+        self, item: Shortcut, icon_location: str
+    ) -> None:
+        item.icon_location = icon_location
+        icons = await asyncio.to_thread(ensure_icons, self.paths, [item])
+        key = str(item.lnk_path)
+        path = icons.get(key)
+        if path:
+            try:
+                self.icon_images[key] = path.read_bytes()
+            except OSError:
+                self.icon_images.pop(key, None)
+        else:
+            self.icon_images.pop(key, None)
+
     async def apply_task(self, item: Shortcut, ico: str) -> None:
         self.busy = True
         self.render()
@@ -869,8 +890,10 @@ class DesktopIconChanger:
             result = await asyncio.to_thread(apply_icon, self.paths, item, ico)
         except Exception as exc:  # noqa: BLE001 - shown to the user
             result = ActionResult(False, f'Unexpected failure: {exc}')
+        if result.ok and result.icon_location:
+            await self._refresh_icon_for_item(item, result.icon_location)
         self.busy = False
-        await self.scan(clear_result=False)
+        self.render()
         self.set_result(result.message, 'ok' if result.ok else 'error')
 
     def request_restore(self) -> None:
@@ -896,8 +919,10 @@ class DesktopIconChanger:
             result = await asyncio.to_thread(restore_latest, self.paths, item)
         except Exception as exc:  # noqa: BLE001 - shown to the user
             result = ActionResult(False, f'Unexpected failure: {exc}')
+        if result.ok and result.icon_location is not None:
+            await self._refresh_icon_for_item(item, result.icon_location)
         self.busy = False
-        await self.scan(clear_result=False)
+        self.render()
         self.set_result(result.message, 'ok' if result.ok else 'error')
 
     def refresh_cache(self) -> None:

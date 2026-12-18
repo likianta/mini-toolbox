@@ -41,70 +41,6 @@ _ICON_RE = re.compile(
     r'^\s*(?:"(?P<quoted>[^"]*)"|(?P<plain>[^,]*?))\s*(?:,\s*(?P<index>-?\d+))?\s*$'
 )
 
-_SCAN_PS = r"""
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$shell = New-Object -ComObject WScript.Shell
-$items = New-Object System.Collections.ArrayList
-foreach ($dir in @($env:DIC_USER_DIR, $env:DIC_PUBLIC_DIR)) {
-    if ([string]::IsNullOrWhiteSpace($dir)) { continue }
-    if (-not (Test-Path -LiteralPath $dir)) { continue }
-    Get-ChildItem -LiteralPath $dir -Filter *.lnk -File -ErrorAction SilentlyContinue |
-        ForEach-Object {
-            $file = $_
-            try {
-                $lnk = $shell.CreateShortcut($file.FullName)
-                $null = $items.Add([ordered]@{
-                    lnkPath      = $file.FullName
-                    dir          = $dir
-                    target       = $lnk.TargetPath
-                    arguments    = $lnk.Arguments
-                    workdir      = $lnk.WorkingDirectory
-                    description  = $lnk.Description
-                    iconLocation = $lnk.IconLocation
-                    error        = ''
-                })
-            } catch {
-                $null = $items.Add([ordered]@{
-                    lnkPath      = $file.FullName
-                    dir          = $dir
-                    target       = ''
-                    arguments    = ''
-                    workdir      = ''
-                    description  = ''
-                    iconLocation = ''
-                    error        = $_.Exception.Message
-                })
-            }
-        }
-}
-[System.IO.File]::WriteAllText(
-    $env:DIC_OUT,
-    (ConvertTo-Json -InputObject @($items) -Depth 4 -Compress),
-    (New-Object System.Text.UTF8Encoding($false)))
-"""
-
-_WRITE_PS = r"""
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$result = [ordered]@{ ok = $false; icon = ''; error = '' }
-try {
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($env:DIC_LNK)
-    $link.IconLocation = $env:DIC_ICON
-    $link.Save()
-    $check = $shell.CreateShortcut($env:DIC_LNK)
-    $result.icon = $check.IconLocation
-    $result.ok = $true
-} catch {
-    $result.error = $_.Exception.Message
-}
-[System.IO.File]::WriteAllText(
-    $env:DIC_OUT,
-    (ConvertTo-Json -InputObject $result -Compress),
-    (New-Object System.Text.UTF8Encoding($false)))
-"""
-
 # Shared by the elevated branch: it can either rewrite an icon location
 # (`-Lnk` + `-Icon`) or put a backed up link file back (`-CopyFrom` + `-CopyTo`).
 _ELEVATED_PS = r"""
@@ -249,7 +185,12 @@ def parse_icon_location(raw: str) -> tuple[str, int]:
 
 
 def make_icon_location(ico_path: str | Path, index: int = 0) -> str:
-    return f'"{Path(ico_path).resolve()}",{index}'
+    path = str(Path(ico_path).resolve())
+    # Windows Explorer fails to resolve a quoted icon path that needs no
+    # quoting (it shows a blank file icon), so quote only when required.
+    if ' ' in path or ',' in path:
+        path = f'"{path}"'
+    return f'{path},{index}'
 
 
 def _file_exists(path: str) -> bool:
@@ -305,18 +246,33 @@ def _powershell_args(script: str) -> list[str]:
     ]
 
 
-def _run_powershell(
-    script: str, env_extra: dict[str, str]
-) -> subprocess.CompletedProcess:
-    env = dict(os.environ)
-    env.update(env_extra)
-    return subprocess.run(
-        _powershell_args(script),
-        capture_output=True,
-        env=env,
-        creationflags=CREATE_NO_WINDOW,
-        check=False,
-    )
+def _create_shell():
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    return pythoncom, win32com.client.Dispatch('WScript.Shell')
+
+
+def _write_icon_link(
+    lnk_path: str | Path, icon_location: str
+) -> tuple[bool, str, str]:
+    link = check = None
+    try:
+        pythoncom, shell = _create_shell()
+    except Exception as exc:  # noqa: BLE001 - reported to the user
+        return False, str(exc), ''
+    try:
+        link = shell.CreateShortcut(str(lnk_path))
+        link.IconLocation = icon_location
+        link.Save()
+        check = shell.CreateShortcut(str(lnk_path))
+        return True, '', str(check.IconLocation or '')
+    except Exception as exc:  # noqa: BLE001 - reported to the user
+        return False, str(exc), ''
+    finally:
+        link = check = shell = None
+        pythoncom.CoUninitialize()
 
 
 def _read_json_result(path: Path) -> dict:
@@ -400,52 +356,46 @@ def _run_elevated(params: dict[str, str]) -> tuple[bool, str, str]:
 
 def scan_desktops() -> list[Shortcut]:
     """Lists every `.lnk` on the user and the public desktop."""
-    with tempfile.TemporaryDirectory(prefix='dic-scan-') as temp:
-        out_file = Path(temp) / 'scan.json'
-        proc = _run_powershell(
-            _SCAN_PS,
-            {
-                'DIC_USER_DIR': str(USER_DESKTOP),
-                'DIC_PUBLIC_DIR': str(PUBLIC_DESKTOP),
-                'DIC_OUT': str(out_file),
-            },
-        )
-        raw = _read_json_result(out_file)
-        if not out_file.exists():
-            detail = _clean_stderr(proc.stderr)
-            raise RuntimeError(
-                f'Could not read the desktops: {detail or proc.returncode}'
-            )
-    if isinstance(raw, dict):
-        raw = [raw]
-    if not isinstance(raw, list):
-        raw = []
-
     shortcuts: list[Shortcut] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        lnk_path = Path(str(item.get('lnkPath') or ''))
-        if not lnk_path.name:
-            continue
-        parent = str(item.get('dir') or lnk_path.parent)
-        scope = (
-            SCOPE_PUBLIC
-            if os.path.normcase(parent) == os.path.normcase(str(PUBLIC_DESKTOP))
-            else SCOPE_USER
-        )
-        shortcuts.append(
-            Shortcut(
-                lnk_path=lnk_path,
-                scope=scope,
-                target=str(item.get('target') or ''),
-                arguments=str(item.get('arguments') or ''),
-                workdir=str(item.get('workdir') or ''),
-                description=str(item.get('description') or ''),
-                icon_location=str(item.get('iconLocation') or ''),
-                error=str(item.get('error') or ''),
+    lnk = None
+    pythoncom, shell = _create_shell()
+    try:
+        for folder, scope in (
+            (USER_DESKTOP, SCOPE_USER),
+            (PUBLIC_DESKTOP, SCOPE_PUBLIC),
+        ):
+            if not folder.is_dir():
+                continue
+            files = sorted(
+                (p for p in folder.iterdir() if p.suffix.lower() == '.lnk'),
+                key=lambda p: p.name.casefold(),
             )
-        )
+            for file in files:
+                try:
+                    lnk = shell.CreateShortcut(str(file))
+                    shortcuts.append(
+                        Shortcut(
+                            lnk_path=file,
+                            scope=scope,
+                            target=str(lnk.TargetPath or ''),
+                            arguments=str(lnk.Arguments or ''),
+                            workdir=str(lnk.WorkingDirectory or ''),
+                            description=str(lnk.Description or ''),
+                            icon_location=str(lnk.IconLocation or ''),
+                            error='',
+                        )
+                    )
+                except Exception as exc:  # noqa: BLE001 - per-file error
+                    shortcuts.append(
+                        Shortcut(
+                            lnk_path=file,
+                            scope=scope,
+                            error=str(exc),
+                        )
+                    )
+    finally:
+        lnk = shell = None
+        pythoncom.CoUninitialize()
     shortcuts.sort(
         key=lambda item: (item.display_name.casefold(), item.scope)
     )
@@ -551,20 +501,7 @@ def apply_icon(
             {'Lnk': str(shortcut.lnk_path), 'Icon': spec}
         )
     else:
-        with tempfile.TemporaryDirectory(prefix='dic-write-') as temp:
-            out_file = Path(temp) / 'write.json'
-            _run_powershell(
-                _WRITE_PS,
-                {
-                    'DIC_LNK': str(shortcut.lnk_path),
-                    'DIC_ICON': spec,
-                    'DIC_OUT': str(out_file),
-                },
-            )
-            result = _read_json_result(out_file)
-        ok = bool(result.get('ok'))
-        detail = str(result.get('error') or 'no result from the shell')
-        written = str(result.get('icon') or '')
+        ok, detail, written = _write_icon_link(shortcut.lnk_path, spec)
 
     if not ok:
         return ActionResult(
@@ -640,33 +577,24 @@ def refresh_icon_cache() -> bool:
 
 
 def pick_ico_file(initial_dir: str = '') -> str:
-    """Native open dialog (Flet's file picker varies per platform)."""
-    script = r"""
-Add-Type -AssemblyName System.Windows.Forms
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = 'Select an icon'
-$dialog.Filter = 'Icon files (*.ico)|*.ico|All files (*.*)|*.*'
-$dialog.CheckFileExists = $true
-if ($env:DIC_INITIAL) { $dialog.InitialDirectory = $env:DIC_INITIAL }
-$picked = ''
-if ($dialog.ShowDialog() -eq 'OK') { $picked = $dialog.FileName }
-[System.IO.File]::WriteAllText(
-    $env:DIC_OUT,
-    $picked,
-    (New-Object System.Text.UTF8Encoding($false)))
-"""
-    with tempfile.TemporaryDirectory(prefix='dic-pick-') as temp:
-        out_file = Path(temp) / 'picked.txt'
-        env = dict(os.environ)
-        env['DIC_INITIAL'] = initial_dir
-        env['DIC_OUT'] = str(out_file)
-        subprocess.run(
-            _powershell_args(script), capture_output=True, env=env, check=False
+    """Native open dialog via Tkinter (no PowerShell process)."""
+    import tkinter as tk
+    from tkinter import filedialog
+
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)
+    try:
+        folder = Path(initial_dir) if initial_dir else None
+        picked = filedialog.askopenfilename(
+            parent=root,
+            title='Select an icon',
+            filetypes=[('Icon files', '*.ico'), ('All files', '*.*')],
+            initialdir=str(folder) if folder and folder.is_dir() else None,
         )
-        try:
-            return out_file.read_text(encoding='utf-8-sig').strip()
-        except OSError:
-            return ''
+    finally:
+        root.destroy()
+    return str(picked or '')
 
 
 if __name__ == '__main__':
