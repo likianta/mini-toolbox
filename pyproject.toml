@@ -3,23 +3,22 @@ name = "mini-toolbox"
 version = "0.0.0"
 description = ""
 authors = [{ name = "Likianta", email = "likianta@foxmail.com" }]
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
-    "argsense>=1.1.3a2",
+    "argsense[tui]>=3.1.0b0",
     "cairosvg>=2.7.1",
     "google-cloud-translate>=3.19.0",
-    "ipython>=9.15.0",
+    "ipython>=9.17.0",
     "keyboard>=0.13.5",
-    "lk-utils>=3.8.2a20",
+    "lk-utils>=3.8.6a1",
+    "marioflet>=0.1.0a6",
     "markdown2>=2.5.2",
     "markdownify>=0.14.1",
-    "neoprint>=0.1.12",
-    "nicegui>=3.14.0",
-    # "nuitka>=4.1.1",
+    "neoprint>=1.0.1",
     "pyrtmp>=0.3.1",
     # "requests>=2.32.5",
-    "streamlit>=1.58.0",
-    "streamlit-canary>=0.4.0a62",
+    "streamlit>=1.68.0",
+    "streamlit-canary>=0.5.2a2",
     "windows-toasts>=1.0.0; sys_platform == 'win32'",
 ]
 
@@ -49,7 +48,7 @@ skip-magic-trailing-comma = true
 [tool.ruff.lint]
 # extend-select = ["E501"]
 # extend-select = ["I001", "E501"]
-ignore = ["E701"]
+ignore = ["E701", "UP032"]
 
 [tool.ruff.lint.isort]
 force-single-line = true
@@ -84,5 +83,6 @@ url = "http://localhost:2131/"
 [tool.uv.sources]
 argsense = { index = "likianta" }
 lk-utils = { index = "likianta" }
+marioflet = { index = "likianta" }
 neoprint = { index = "likianta" }
 streamlit-canary = { index = "likianta" }

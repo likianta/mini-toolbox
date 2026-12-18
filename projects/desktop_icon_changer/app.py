@@ -1,0 +1,760 @@
+"""Desktop Icon Changer: give any desktop shortcut a better icon.
+
+Lists the shortcuts on `%USERPROFILE%\\Desktop` and `C:\\Users\\Public\\Desktop`,
+shows what each icon currently points at, and rewrites the `IconLocation` of the
+selected shortcut to an `.ico` file of your choice. Every change is backed up
+first, so the last edit can be undone from the same panel.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from pathlib import Path
+
+import flet as ft
+from dic_dialogs import ElevationDialog
+from dic_paths import AppPaths
+from dic_shortcuts import SCOPE_PUBLIC
+from dic_shortcuts import SCOPE_USER
+from dic_shortcuts import ActionResult
+from dic_shortcuts import Backup
+from dic_shortcuts import Shortcut
+from dic_shortcuts import all_backups
+from dic_shortcuts import apply_icon
+from dic_shortcuts import needs_elevation
+from dic_shortcuts import pick_ico_file
+from dic_shortcuts import refresh_icon_cache
+from dic_shortcuts import restore_latest
+from dic_shortcuts import scan_desktops
+
+MUTED = ft.Colors.ON_SURFACE_VARIANT
+GREEN = ft.Colors.GREEN_700
+AMBER = ft.Colors.AMBER_800
+MONO = 'Consolas'
+
+KIND_LABEL = {
+    'target': 'own icon',
+    'ico': 'custom ico',
+    'resource': 'resource',
+    'missing': 'icon missing',
+    'default': 'default',
+}
+KIND_COLOR = {
+    'target': ft.Colors.PRIMARY,
+    'ico': ft.Colors.TERTIARY,
+    'resource': ft.Colors.SECONDARY,
+    'missing': AMBER,
+    'default': MUTED,
+}
+STATE_LABEL = {
+    'dead': 'dead link',
+    'broken-icon': 'icon missing',
+    'special': 'no file target',
+    'error': 'read error',
+}
+STATE_COLOR = {
+    'ok': GREEN,
+    'dead': ft.Colors.ERROR,
+    'broken-icon': AMBER,
+    'special': MUTED,
+    'error': ft.Colors.ERROR,
+}
+
+
+def _chip(text: str, color: str) -> ft.Control:
+    return ft.Container(
+        padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+        border_radius=20,
+        bgcolor=ft.Colors.with_opacity(0.12, color),
+        content=ft.Text(text, size=10, color=color, weight=ft.FontWeight.BOLD),
+    )
+
+
+def _same_icon(left: str, right: str) -> bool:
+    return left.strip().lower() == right.strip().lower()
+
+
+class DesktopIconChanger:
+    def __init__(self, page: ft.Page, paths: AppPaths) -> None:
+        self.page = page
+        self.paths = paths
+        self.shortcuts: list[Shortcut] = []
+        self.backups: list[Backup] = []
+        self.selected: str = ''
+        self.scan_error = ''
+        self.scanning = False
+        self.busy = False
+
+        # Header
+        self.count_text = ft.Text('', size=11.5, color=MUTED)
+        self.scan_button = ft.TextButton(
+            key='header:scan',
+            content='Rescan',
+            icon=ft.Icons.REFRESH,
+            tooltip='Re-read both desktop folders',
+            on_click=lambda e: self.page.run_task(self.scan),
+        )
+        self.cache_button = ft.TextButton(
+            key='header:refresh-icons',
+            content='Refresh icons',
+            icon=ft.Icons.AUTO_AWESOME_OUTLINED,
+            tooltip='ie4uinit.exe -show',
+            on_click=lambda e: self.refresh_cache(),
+        )
+        self.data_button = ft.TextButton(
+            key='header:open-data',
+            content='Open data',
+            icon=ft.Icons.FOLDER_OPEN_OUTLINED,
+            tooltip=str(self.paths.data_dir),
+            on_click=lambda e: self.open_data_dir(),
+        )
+
+        # Banner + list
+        self.banner_text = ft.Text(
+            '', size=11, color=ft.Colors.ON_ERROR_CONTAINER
+        )
+        self.banner = ft.Container(
+            visible=False,
+            bgcolor=ft.Colors.ERROR_CONTAINER,
+            padding=ft.Padding.symmetric(horizontal=16, vertical=8),
+            content=ft.Row(
+                [
+                    ft.Icon(
+                        ft.Icons.ERROR_OUTLINE,
+                        size=16,
+                        color=ft.Colors.ON_ERROR_CONTAINER,
+                    ),
+                    self.banner_text,
+                ],
+                spacing=8,
+            ),
+        )
+        self.filter_field = ft.TextField(
+            key='filter:name',
+            hint_text='Filter by name, target or icon path',
+            dense=True,
+            prefix_icon=ft.Icons.SEARCH,
+            border_radius=8,
+            on_change=lambda e: self.apply_filter(),
+        )
+        self.list_view = ft.ListView(
+            expand=True, spacing=4, padding=ft.Padding.only(right=6)
+        )
+        self.scan_progress = ft.ProgressRing(
+            width=18, height=18, stroke_width=2
+        )
+        self.list_placeholder = ft.Row(
+            [
+                self.scan_progress,
+                ft.Text('Scanning the desktops…', size=12, color=MUTED),
+            ],
+            spacing=8,
+        )
+
+        # Details (created once, values pushed by render_details)
+        self.detail_title = ft.Text('', size=18, weight=ft.FontWeight.BOLD)
+        self.detail_scope = ft.Container(visible=False)
+        self.detail_chips = ft.Row(spacing=6, wrap=True)
+        self.detail_lnk = self._meta_value()
+        self.detail_target = self._meta_value()
+        self.detail_args = self._meta_value()
+        self.detail_workdir = self._meta_value()
+        self.detail_icon = self._meta_value()
+        self.detail_backup = self._meta_value()
+
+        self.icon_field = ft.TextField(
+            key='icon:path',
+            label='New icon (.ico)',
+            hint_text=r'C:\path\to\icon.ico',
+            dense=True,
+            text_style=ft.TextStyle(font_family=MONO, size=12),
+        )
+        self.browse_button = ft.IconButton(
+            key='icon:browse',
+            icon=ft.Icons.IMAGE_SEARCH,
+            icon_size=20,
+            tooltip='Pick an .ico file',
+            on_click=lambda e: self.page.run_task(self.browse_icon),
+        )
+        self.example_button = ft.TextButton(
+            key='icon:example',
+            content='Use example',
+            icon=ft.Icons.COLOR_LENS_OUTLINED,
+            tooltip=str(self.paths.example_icon),
+            on_click=lambda e: self.use_example_icon(),
+        )
+        self.apply_button = ft.FilledButton(
+            key='action:apply',
+            content='Apply icon',
+            icon=ft.Icons.CHECK_CIRCLE_OUTLINE,
+            on_click=lambda e: self.request_apply(),
+        )
+        self.restore_button = ft.OutlinedButton(
+            key='action:restore',
+            content='Restore backup',
+            icon=ft.Icons.UNDO,
+            on_click=lambda e: self.request_restore(),
+        )
+        self.result_text = ft.Text('', size=11.5, selectable=True, color=MUTED)
+        self.result_bar = ft.Container(
+            visible=False,
+            padding=ft.Padding.symmetric(horizontal=16, vertical=7),
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.INFO_OUTLINE, size=15, color=MUTED),
+                    self.result_text,
+                ],
+                spacing=8,
+            ),
+        )
+        self.empty_details = ft.Container(
+            expand=True,
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                [
+                    ft.Icon(
+                        ft.Icons.TOUCH_APP, size=40, color=ft.Colors.OUTLINE
+                    ),
+                    ft.Text(
+                        'Select a shortcut to change its icon.',
+                        size=13,
+                        color=MUTED,
+                    ),
+                ],
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+        self.details = ft.Column(
+            [
+                ft.Row([self.detail_title, self.detail_scope], spacing=8),
+                self.detail_chips,
+                self._meta_row('Shortcut', self.detail_lnk),
+                self._meta_row('Target', self.detail_target),
+                self._meta_row('Arguments', self.detail_args),
+                self._meta_row('Work dir', self.detail_workdir),
+                self._meta_row('IconLocation', self.detail_icon),
+                self._meta_row('Backups', self.detail_backup),
+                ft.Divider(height=1),
+                ft.Text('Replace the icon', weight=ft.FontWeight.BOLD),
+                ft.Row(
+                    [
+                        ft.Container(expand=True, content=self.icon_field),
+                        self.browse_button,
+                        self.example_button,
+                    ],
+                    spacing=6,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                ft.Text(
+                    'The shortcut stores the literal path to the icon file '
+                    r'("C:\dir\app.ico",0), so the .ico must stay where it is.',
+                    size=10.5,
+                    color=MUTED,
+                ),
+                ft.Row([self.apply_button, self.restore_button], spacing=8),
+            ],
+            spacing=10,
+            scroll=ft.ScrollMode.AUTO,
+            visible=False,
+            expand=True,
+        )
+
+        # Footer
+        self.footer_text = ft.Text('', size=11, color=MUTED, max_lines=1)
+
+    # ------------------------------------------------------------------- boot
+
+    def boot(self) -> None:
+        self.page.title = 'Desktop Icon Changer'
+        self.page.theme = ft.Theme(
+            color_scheme_seed='#2F6FED',
+            font_family='Segoe UI',
+            use_material3=True,
+        )
+        self.page.padding = 0
+        self.page.spacing = 0
+        self.page.window.width = 1180
+        self.page.window.height = 800
+        self.page.window.min_width = 900
+        self.page.window.min_height = 540
+
+        self.page.add(
+            ft.Column(
+                [
+                    self._header(),
+                    self.banner,
+                    ft.Row(
+                        [
+                            ft.Container(
+                                width=540,
+                                padding=ft.Padding.only(
+                                    left=14, top=10, right=8, bottom=8
+                                ),
+                                content=ft.Column(
+                                    [
+                                        self.filter_field,
+                                        ft.Row(
+                                            [
+                                                ft.Text(
+                                                    'Shortcuts',
+                                                    weight=ft.FontWeight.BOLD,
+                                                ),
+                                                ft.Container(expand=True),
+                                                self.list_placeholder,
+                                            ]
+                                        ),
+                                        self.list_view,
+                                    ],
+                                    spacing=8,
+                                    expand=True,
+                                ),
+                            ),
+                            ft.Container(
+                                width=1, bgcolor=ft.Colors.OUTLINE_VARIANT
+                            ),
+                            ft.Container(
+                                expand=True,
+                                padding=ft.Padding.only(
+                                    left=18, top=14, right=18, bottom=12
+                                ),
+                                content=ft.Column(
+                                    [self.empty_details, self.details],
+                                    expand=True,
+                                ),
+                            ),
+                        ],
+                        spacing=0,
+                        expand=True,
+                        vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                    ),
+                    self.result_bar,
+                    self._footer(),
+                ],
+                spacing=0,
+                expand=True,
+            )
+        )
+        self.page.run_task(self.scan)
+
+    def _header(self) -> ft.Control:
+        return ft.Container(
+            padding=ft.Padding.only(left=16, top=10, right=12, bottom=10),
+            border=ft.Border.only(
+                bottom=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)
+            ),
+            content=ft.Row(
+                [
+                    ft.Icon(
+                        ft.Icons.APP_SHORTCUT, size=20, color=ft.Colors.PRIMARY
+                    ),
+                    ft.Text(
+                        'Desktop Icon Changer',
+                        size=15,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    self.count_text,
+                    ft.Container(expand=True),
+                    self.scan_button,
+                    self.cache_button,
+                    self.data_button,
+                ],
+                spacing=8,
+            ),
+        )
+
+    def _footer(self) -> ft.Control:
+        self.footer_text.max_lines = 1
+        self.footer_text.overflow = ft.TextOverflow.ELLIPSIS
+        return ft.Container(
+            padding=ft.Padding.symmetric(horizontal=16, vertical=6),
+            border=ft.Border.only(
+                top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)
+            ),
+            content=ft.Row([self.footer_text], spacing=5),
+        )
+
+    def _meta_value(self) -> ft.Text:
+        return ft.Text(
+            '',
+            font_family=MONO,
+            size=11.5,
+            selectable=True,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+
+    def _meta_row(self, label: str, value: ft.Text) -> ft.Row:
+        return ft.Row(
+            [
+                ft.Container(
+                    width=104, content=ft.Text(label, size=11, color=MUTED)
+                ),
+                ft.Container(expand=True, content=value),
+            ],
+            spacing=10,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
+
+    # ---------------------------------------------------------------- scanning
+
+    async def scan(self) -> None:
+        self.scanning = True
+        self.scan_error = ''
+        self.render()
+        try:
+            shortcuts = await asyncio.to_thread(scan_desktops)
+        except Exception as exc:  # noqa: BLE001 - shown in the banner
+            shortcuts = []
+            self.scan_error = str(exc)
+        self.shortcuts = shortcuts
+        self.scanning = False
+        if self.selected and not any(
+            str(item.lnk_path) == self.selected for item in shortcuts
+        ):
+            self.selected = ''
+        self.render()
+
+    # ------------------------------------------------------------------ render
+
+    def render(self) -> None:
+        self.backups = all_backups(self.paths)
+        self.render_list()
+        self.render_details()
+
+        dead = sum(1 for item in self.shortcuts if item.state == 'dead')
+        custom = sum(1 for item in self.shortcuts if item.icon_kind == 'ico')
+        self.count_text.value = f'{len(self.shortcuts)} shortcuts · {custom} custom icons · {dead} dead links'
+        self.banner.visible = bool(self.scan_error)
+        self.banner_text.value = self.scan_error
+
+        self.footer_text.value = (
+            f'{len(self.backups)} backup(s) in {self.paths.data_dir}'
+        )
+        self.footer_text.tooltip = str(self.paths.data_dir)
+        self.page.update()
+
+    def render_list(self) -> None:
+        self.scan_progress.visible = self.scanning
+        self.list_placeholder.visible = self.scanning
+
+        query = (self.filter_field.value or '').strip().lower()
+        matches = [
+            item
+            for item in self.shortcuts
+            if not query
+            or query in item.name.lower()
+            or query in item.target.lower()
+            or query in item.icon_location.lower()
+        ]
+
+        controls: list[ft.Control] = []
+        for scope, title in (
+            (SCOPE_USER, 'User desktop'),
+            (SCOPE_PUBLIC, 'Public desktop (needs admin)'),
+        ):
+            group = [item for item in matches if item.scope == scope]
+            if not group:
+                continue
+            controls.append(
+                ft.Container(
+                    padding=ft.Padding.only(top=6, bottom=2),
+                    content=ft.Text(
+                        f'{title} · {len(group)}',
+                        size=10.5,
+                        weight=ft.FontWeight.BOLD,
+                        color=MUTED,
+                    ),
+                )
+            )
+            controls.extend(self._row(item) for item in group)
+
+        if not controls and not self.scanning:
+            controls.append(
+                ft.Container(
+                    padding=20,
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Text(
+                        'No shortcuts match the filter.', size=12, color=MUTED
+                    ),
+                )
+            )
+        self.list_view.controls = controls
+
+    def apply_filter(self) -> None:
+        self.render_list()
+        self.page.update()
+
+    def _row(self, item: Shortcut) -> ft.Control:
+        selected = str(item.lnk_path) == self.selected
+        color = STATE_COLOR.get(item.state, MUTED)
+        chips: list[ft.Control] = [
+            _chip(
+                KIND_LABEL.get(item.icon_kind, item.icon_kind),
+                KIND_COLOR.get(item.icon_kind, MUTED),
+            )
+        ]
+        if item.state in STATE_LABEL:
+            chips.append(_chip(STATE_LABEL[item.state], color))
+        backups = self._backups_for(item)
+        if backups:
+            # A backup only means "edited" while its icon is still in place.
+            if _same_icon(backups[0].applied_icon, item.icon_location):
+                chips.append(_chip('edited', GREEN))
+            else:
+                chips.append(_chip('restored', MUTED))
+
+        return ft.Container(
+            key=f'lnk:{item.scope}:{item.name}',
+            on_click=lambda e, item=item: self.select(item),
+            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            border_radius=10,
+            bgcolor=ft.Colors.with_opacity(0.10, ft.Colors.PRIMARY)
+            if selected
+            else ft.Colors.SURFACE_CONTAINER_LOW,
+            border=ft.Border.all(
+                1.5 if selected else 1,
+                ft.Colors.PRIMARY if selected else ft.Colors.OUTLINE_VARIANT,
+            ),
+            content=ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.Container(
+                                width=7,
+                                height=7,
+                                border_radius=4,
+                                bgcolor=color,
+                            ),
+                            ft.Text(
+                                item.display_name,
+                                size=12.5,
+                                weight=ft.FontWeight.BOLD,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                                expand=True,
+                            ),
+                            *chips,
+                        ],
+                        spacing=6,
+                        tight=True,
+                    ),
+                    ft.Text(
+                        item.target or '(no file target)',
+                        size=10.5,
+                        color=MUTED,
+                        font_family=MONO,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                        tooltip=item.target,
+                    ),
+                    ft.Text(
+                        item.icon_location or '(default)',
+                        size=10,
+                        color=MUTED,
+                        font_family=MONO,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                        tooltip=item.icon_location,
+                    ),
+                ],
+                spacing=2,
+                tight=True,
+            ),
+        )
+
+    def render_details(self) -> None:
+        item = self.current()
+        has_selection = item is not None
+        self.empty_details.visible = not has_selection
+        self.details.visible = has_selection
+        if item is None:
+            return
+
+        self.detail_title.value = item.display_name
+        self.detail_scope.content = _chip(
+            'PUBLIC' if item.scope == SCOPE_PUBLIC else 'USER',
+            ft.Colors.PRIMARY
+            if item.scope == SCOPE_USER
+            else ft.Colors.SECONDARY,
+        )
+        self.detail_scope.visible = True
+
+        chips: list[ft.Control] = [
+            _chip(
+                KIND_LABEL.get(item.icon_kind, item.icon_kind),
+                KIND_COLOR.get(item.icon_kind, MUTED),
+            )
+        ]
+        if item.state in STATE_LABEL:
+            chips.append(
+                _chip(STATE_LABEL[item.state], STATE_COLOR[item.state])
+            )
+        self.detail_chips.controls = chips
+
+        self.detail_lnk.value = str(item.lnk_path)
+        self.detail_lnk.tooltip = str(item.lnk_path)
+        self.detail_target.value = item.target or '(no file target)'
+        self.detail_target.tooltip = item.target
+        self.detail_args.value = item.arguments or '—'
+        self.detail_args.tooltip = item.arguments
+        self.detail_workdir.value = item.workdir or '—'
+        self.detail_workdir.tooltip = item.workdir
+        self.detail_icon.value = item.icon_location or '(default)'
+        self.detail_icon.tooltip = item.icon_location
+
+        backups = self._backups_for(item)
+        self.detail_backup.value = (
+            f'{len(backups)} · newest {backups[0].directory.name}'
+            if backups
+            else 'none yet'
+        )
+        self.detail_backup.tooltip = (
+            str(backups[0].directory) if backups else ''
+        )
+
+        self.restore_button.disabled = self.busy or not backups
+        self.apply_button.disabled = self.busy
+        self.scan_button.disabled = self.busy
+
+    # ---------------------------------------------------------------- selection
+
+    def select(self, item: Shortcut) -> None:
+        self.selected = str(item.lnk_path)
+        if not (self.icon_field.value or '').strip():
+            current = item.icon_file
+            if current.lower().endswith('.ico') and Path(current).is_file():
+                self.icon_field.value = current
+            elif self.paths.example_icon.is_file():
+                self.icon_field.value = str(self.paths.example_icon)
+        self.result_text.value = ''
+        self.result_bar.visible = False
+        self.render()
+
+    def current(self) -> Shortcut | None:
+        for item in self.shortcuts:
+            if str(item.lnk_path) == self.selected:
+                return item
+        return None
+
+    def _backups_for(self, item: Shortcut) -> list[Backup]:
+        return [
+            backup
+            for backup in self.backups
+            if backup.lnk_path == item.lnk_path
+        ]
+
+    def use_example_icon(self) -> None:
+        if not self.paths.example_icon.is_file():
+            self.set_result('The bundled example icon is missing.', 'error')
+            return
+        self.icon_field.value = str(self.paths.example_icon)
+        self.icon_field.update()
+
+    async def browse_icon(self) -> None:
+        initial = ''
+        current = (self.icon_field.value or '').strip()
+        if current and Path(current).parent.is_dir():
+            initial = str(Path(current).parent)
+        picked = await asyncio.to_thread(pick_ico_file, initial)
+        if not picked:
+            return
+        self.icon_field.value = picked
+        self.icon_field.update()
+
+    # ----------------------------------------------------------------- actions
+
+    def request_apply(self) -> None:
+        item = self.current()
+        if item is None:
+            return
+        ico = (self.icon_field.value or '').strip().strip('"')
+        if not ico:
+            self.set_result('Pick an .ico file first.', 'error')
+            return
+        if needs_elevation(item.lnk_path):
+            self.page.show_dialog(
+                ElevationDialog(
+                    self.page,
+                    item.name,
+                    lambda: self.page.run_task(self.apply_task, item, ico),
+                )
+            )
+            return
+        self.page.run_task(self.apply_task, item, ico)
+
+    async def apply_task(self, item: Shortcut, ico: str) -> None:
+        self.busy = True
+        self.render()
+        self.set_result(f'Applying {Path(ico).name} …', 'info')
+        try:
+            result = await asyncio.to_thread(apply_icon, self.paths, item, ico)
+        except Exception as exc:  # noqa: BLE001 - shown to the user
+            result = ActionResult(False, f'Unexpected failure: {exc}')
+        self.busy = False
+        await self.scan()
+        self.set_result(result.message, 'ok' if result.ok else 'error')
+
+    def request_restore(self) -> None:
+        item = self.current()
+        if item is None:
+            return
+        if needs_elevation(item.lnk_path):
+            self.page.show_dialog(
+                ElevationDialog(
+                    self.page,
+                    item.name,
+                    lambda: self.page.run_task(self.restore_task, item),
+                )
+            )
+            return
+        self.page.run_task(self.restore_task, item)
+
+    async def restore_task(self, item: Shortcut) -> None:
+        self.busy = True
+        self.render()
+        self.set_result('Restoring the newest backup …', 'info')
+        try:
+            result = await asyncio.to_thread(restore_latest, self.paths, item)
+        except Exception as exc:  # noqa: BLE001 - shown to the user
+            result = ActionResult(False, f'Unexpected failure: {exc}')
+        self.busy = False
+        await self.scan()
+        self.set_result(result.message, 'ok' if result.ok else 'error')
+
+    def refresh_cache(self) -> None:
+        ok = refresh_icon_cache()
+        self.set_result(
+            'Icon cache refreshed (ie4uinit.exe -show).'
+            if ok
+            else 'Could not run ie4uinit.exe -show.',
+            'ok' if ok else 'error',
+        )
+
+    def set_result(self, text: str, kind: str) -> None:
+        self.result_text.value = text
+        self.result_text.color = {'ok': GREEN, 'error': ft.Colors.ERROR}.get(
+            kind, MUTED
+        )
+        self.result_bar.visible = bool(text)
+        try:
+            self.result_bar.update()
+        except RuntimeError:
+            pass
+
+    def open_data_dir(self) -> None:
+        self.paths.ensure_data_dir()
+        try:
+            os.startfile(str(self.paths.data_dir))
+        except OSError:
+            pass
+
+
+def main(page: ft.Page) -> None:
+    DesktopIconChanger(page, AppPaths.resolve()).boot()
+
+
+if __name__ == '__main__':
+    ft.run(main)

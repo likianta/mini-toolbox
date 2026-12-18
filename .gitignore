@@ -1,10 +1,6 @@
-/.idea/
-/deleted/
+/.*/
 /lib/
-/projects/latest_package_on_pypi/_history_*.json
-/projects/local_file_sync/_conflicts/*
-/projects/local_file_sync/_deleted/*
-/projects/local_file_sync/_remote_snapshot.json
+/projects/desktop_icon_changer/backups/
 /projects/mklink_gui/_history.json
 /projects/ora_car_energy_statistics/_dataset.json
 /projects/readme_translator/config.yaml
