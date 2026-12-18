@@ -116,7 +116,12 @@ class DesktopIconChanger:
 
         # Banner + list
         self.banner_text = ft.Text(
-            '', size=11, color=ft.Colors.ON_ERROR_CONTAINER
+            '',
+            size=11,
+            color=ft.Colors.ON_ERROR_CONTAINER,
+            expand=True,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
         )
         self.banner = ft.Container(
             visible=False,
@@ -223,7 +228,15 @@ class DesktopIconChanger:
             icon=ft.Icons.UNDO,
             on_click=lambda e: self.request_restore(),
         )
-        self.result_text = ft.Text('', size=11.5, selectable=True, color=MUTED)
+        self.result_text = ft.Text(
+            '',
+            size=11.5,
+            selectable=True,
+            color=MUTED,
+            expand=True,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
         self.result_bar = ft.Container(
             visible=False,
             padding=ft.Padding.symmetric(horizontal=16, vertical=7),
@@ -558,6 +571,7 @@ class DesktopIconChanger:
         self.count_text.value = f'{len(self.shortcuts)} shortcuts · {custom} custom icons · {dead} dead links'
         self.banner.visible = bool(self.scan_error)
         self.banner_text.value = self.scan_error
+        self.banner_text.tooltip = self.scan_error or None
 
         self.footer_text.value = (
             f'{len(self.backups)} backup(s) in {self.paths.data_dir}'
@@ -897,6 +911,7 @@ class DesktopIconChanger:
         self.result_text.color = {'ok': GREEN, 'error': ft.Colors.ERROR}.get(
             kind, MUTED
         )
+        self.result_text.tooltip = text or None
         self.result_bar.visible = bool(text)
         try:
             self.result_bar.update()

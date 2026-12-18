@@ -121,6 +121,7 @@ $result = [ordered]@{ ok = $false; icon = ''; error = '' }
 try {
     if ($CopyFrom -and $CopyTo) {
         Copy-Item -LiteralPath $CopyFrom -Destination $CopyTo -Force
+        & icacls.exe $CopyTo /reset | Out-Null
     }
     if ($Lnk -and $Icon) {
         $shell = New-Object -ComObject WScript.Shell
@@ -129,6 +130,9 @@ try {
         $link.Save()
         $check = $shell.CreateShortcut($Lnk)
         $result.icon = $check.IconLocation
+        # Files moved out of Public Desktop keep an administrator-owned ACL
+        # that denies writes to the current user; restore inherited rights.
+        & icacls.exe $Lnk /reset | Out-Null
     }
     $result.ok = $true
 } catch {
@@ -358,10 +362,14 @@ def _run_elevated(params: dict[str, str]) -> tuple[bool, str, str]:
             str(script),
         ]
         elements.extend(pairs)
-        argument_list = ', '.join(_ps_quote(item) for item in elements)
+        # Start-Process joins array items with spaces without quoting them, so
+        # paths containing spaces (e.g. "AirPods Desktop.lnk") used to break
+        # parameter binding. Pass one pre-quoted command line string instead.
+        command_line = subprocess.list2cmdline(elements)
         launcher = (
             f'$p = Start-Process -FilePath {_ps_quote(str(POWERSHELL))} -Verb RunAs '
-            f'-Wait -PassThru -WindowStyle Hidden -ArgumentList @({argument_list})\n'
+            f'-Wait -PassThru -WindowStyle Hidden -ArgumentList '
+            f'{_ps_quote(command_line)}\n'
             'if ($p) { exit $p.ExitCode } else { exit 1 }\n'
         )
         proc = subprocess.run(

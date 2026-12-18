@@ -42,9 +42,10 @@ class ElevationDialog(ft.AlertDialog):
                 content=ft.Column(
                     [
                         ft.Text(
-                            f'{shortcut_name} lives on the public desktop '
-                            r'(C:\Users\Public\Desktop), which only administrators '
-                            'can write to.',
+                            f'{shortcut_name} is not writable by the current '
+                            'user (it may live on the public desktop, or it '
+                            'kept administrator-only permissions after being '
+                            'moved).',
                             size=12,
                         ),
                         ft.Text(
