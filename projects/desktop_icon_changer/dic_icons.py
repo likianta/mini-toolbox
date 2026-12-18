@@ -16,6 +16,7 @@ from PIL import Image
 
 CREATE_NO_WINDOW = 0x08000000
 ICON_SIZE = 256
+_CACHE_VERSION = 2
 POWERSHELL = Path(os.environ.get('SystemRoot', r'C:\Windows')) / (
     'System32/WindowsPowerShell/v1.0/powershell.exe'
 )
@@ -102,7 +103,7 @@ def _cache_file(paths: AppPaths, source: str, index: int) -> Path:
     except OSError:
         mtime = 0
     digest = hashlib.sha1(
-        f'{source.lower()}|{index}|{mtime}'.encode()
+        f'v{_CACHE_VERSION}|{source.lower()}|{index}|{mtime}'.encode()
     ).hexdigest()[:16]
     return paths.icons_dir.joinpath(f'{digest}.png')
 
@@ -118,15 +119,27 @@ def ensure_icons(paths: AppPaths, shortcuts: list[Shortcut]) -> dict[str, Path]:
         path, index, is_ico = source
         target = _cache_file(paths, path, index)
         result[str(shortcut.lnk_path)] = target
-        if not target.is_file():
-            jobs.append(
-                {
-                    'path': path,
-                    'index': index,
-                    'ico': is_ico,
-                    'out': str(target),
-                }
-            )
+        if target.is_file():
+            continue
+        if is_ico:
+            # System.Drawing.Icon garbles PNG-compressed .ico frames; decode
+            # .ico files with Pillow instead.
+            png = ico_preview_png(path)
+            if png:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(png)
+                except OSError:
+                    pass
+            continue
+        jobs.append(
+            {
+                'path': path,
+                'index': index,
+                'ico': False,
+                'out': str(target),
+            }
+        )
 
     if jobs:
         paths.icons_dir.mkdir(parents=True, exist_ok=True)

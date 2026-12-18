@@ -534,9 +534,12 @@ class DesktopIconChanger:
 
     # ---------------------------------------------------------------- scanning
 
-    async def scan(self) -> None:
+    async def scan(self, clear_result: bool = True) -> None:
         self.scanning = True
         self.scan_error = ''
+        if clear_result:
+            self.result_text.value = ''
+            self.result_bar.visible = False
         self.render()
         try:
             shortcuts = await asyncio.to_thread(scan_desktops)
@@ -867,7 +870,7 @@ class DesktopIconChanger:
         except Exception as exc:  # noqa: BLE001 - shown to the user
             result = ActionResult(False, f'Unexpected failure: {exc}')
         self.busy = False
-        await self.scan()
+        await self.scan(clear_result=False)
         self.set_result(result.message, 'ok' if result.ok else 'error')
 
     def request_restore(self) -> None:
@@ -894,7 +897,7 @@ class DesktopIconChanger:
         except Exception as exc:  # noqa: BLE001 - shown to the user
             result = ActionResult(False, f'Unexpected failure: {exc}')
         self.busy = False
-        await self.scan()
+        await self.scan(clear_result=False)
         self.set_result(result.message, 'ok' if result.ok else 'error')
 
     def refresh_cache(self) -> None:
