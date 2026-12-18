@@ -1,27 +1,27 @@
 import os
-import streamlit_canary as sc
 import sys
-from streamlit_canary import components_v3 as v3
+
+import streamlit_canary as sc
 from lk_utils import dedent
 from lk_utils import fs
 from neoprint import print
 
 
 def main() -> None:
-    v3.PageTitle('Make Symlink', horizontal_alignment='center')
+    sc.PageTitle('Make Symlink', horizontal_alignment='center')
 
     history = fs.load(
         fs.here('_history.json'), default={'source': [], 'target': []}
     )
 
-    with v3.PathInputPopup(
+    with sc.PathInputBrowse(
         'Source path',
         start_directory='C:/Likianta/workspace/dev.master.likianta',
         selection_mode='single',
         input_history=history['source'],
     ) as src_inp:
         pass
-    with v3.PathInputPopup(
+    with sc.PathInputBrowse(
         'Target path',
         start_directory='C:/Likianta/workspace/dev.master.likianta',
         selection_mode='single',
@@ -35,7 +35,7 @@ def main() -> None:
     path_o.bind((src_inp.value, tgt_inp.value), lambda x: _resolve_path_o(*x))
 
     # preview
-    with v3.Info(
+    with sc.Info(
         sc.bind(
             (path_i, path_o),
             lambda x: dedent(
@@ -54,8 +54,8 @@ def main() -> None:
 
     linkable = sc.Property(False)
     linkable.bind((path_i, path_o), lambda x: _check_linkable(*x))
-    with v3.Row():
-        with v3.Button(
+    with sc.Row():
+        with sc.Button(
             'Make link',
             # type='primary',
             type=sc.bind(linkable, lambda x: 'primary' if x else 'secondary'),
@@ -73,7 +73,7 @@ def main() -> None:
                 path_o.on_change.emit()
                 save_btn.enabled.set(True)
 
-        with v3.Button('Save history', enabled=False, width=200) as save_btn:
+        with sc.Button('Save history', enabled=False, width=200) as save_btn:
 
             @save_btn.on_click
             def _save_history():
@@ -84,8 +84,7 @@ def main() -> None:
                 fs.dump(history, fs.here('_history.json'))
                 sc.toast(
                     'Saved {} records'.format(
-                        len(history['source'])
-                        + len(history['target'])
+                        len(history['source']) + len(history['target'])
                     )
                 )
 
@@ -93,9 +92,9 @@ def main() -> None:
 def _check_linkable(path_i: str, path_o: str) -> bool:
     if path_i and path_o:
         if fs.exist(path_o):
-            if fs.basename(path_o) == fs.basename(path_i):
+            if fs.basename(path_o) == fs.basename(path_i):  # noqa
                 return False
-            elif fs.normpath(os.path.realpath(path_o)) == path_i:
+            elif fs.normpath(os.path.realpath(path_o)) == path_i:  # noqa
                 return False
             else:
                 return True

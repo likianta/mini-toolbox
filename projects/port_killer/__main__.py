@@ -58,13 +58,12 @@ class PortProcess:
             return ()
 
 
-@cli
 def whois_using_port(
-    port: int, preview_only: tp.Optional[bool] = None, kill: bool = False
+    port: int, preview: bool = True, kill: tp.Optional[bool] = None, prompt: bool = False
 ) -> None:
     """
     Args:
-        preview_only (-p):
+        preview (-p):
         kill (-k):
     """
     assert 0 < port <= 65535, f'invalid port: {port}'
@@ -107,14 +106,13 @@ def whois_using_port(
             )
 
     if result:
-        if preview_only:
+        if preview:
             print(message, ':l')
-            return
-
-        if not kill:
-            print(message, ':l')
-            if input('kill? (y/n) ') == 'y':
-                kill = True
+        if kill is None:
+            if prompt:
+                kill = input('kill it? ') == 'y'
+            else:
+                kill = False
         if kill:
             for parent in result:
                 for child in parent.children(recursive=True):
@@ -127,6 +125,8 @@ def whois_using_port(
 
 if __name__ == '__main__':
     # uvx projects/port_killer/kill_port.py -h
+    # uvx projects/port_killer/kill_port.py :tui
     # uvx projects/port_killer/kill_port.py 2130
     # uvx projects/port_killer/kill_port.py 2130 -k
+    # uvx projects/port_killer/kill_port.py 2130 --prompt
     cli.run(whois_using_port)
